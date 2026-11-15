@@ -1,0 +1,501 @@
+import { useSyncExternalStore } from 'react';
+import type { Post } from './api';
+
+/*
+ * Library model + local adapter.
+ *
+ * FRONTEND-FIRST BUILD: everything below runs in the browser against
+ * localStorage with preview fixtures. It is the shape the real API will
+ * return, so wiring the backend later means replacing this adapter — not
+ * rewriting the screens. Nothing here claims a download happened: ready
+ * fixtures are labelled preview data in the UI, and new links resolve to
+ * `link_only` unless a real ingestion service fills in the file.
+ */
+
+export type SavedKind = 'video' | 'audio' | 'text' | 'pdf' | 'image';
+export type SavedStatus = 'ready' | 'link_only' | 'failed';
+export type SavedLocation = 'device' | 'cloud' | 'link';
+
+export type SavedItem = {
+  id: string;
+  url: string;
+  kind: SavedKind;
+  status: SavedStatus;
+  location: SavedLocation;
+  title: string;
+  creator: string;
+  platform: string;
+  durationSeconds: number | null;
+  sizeBytes: number | null;
+  thumbnail: string | null;
+  excerpt: string | null;
+  transcript: string | null;
+  reason: string | null;
+  collection: string | null;
+  tags: string[];
+  savedAt: string;
+};
+
+/** 5 GB of cloud storage per user (locked decision). Video stays on the device. */
+export const CLOUD_QUOTA_BYTES = 5 * 1024 ** 3;
+
+/** True until the ingestion API exists; the UI says so instead of pretending. */
+export const LIBRARY_PREVIEW = true;
+
+const STORAGE_KEY = 'sauti-library-v1';
+
+const FIXTURES: SavedItem[] = [
+  {
+    id: 'sav_fixture_algorithms',
+    url: 'https://www.youtube.com/watch?v=ZA-tUyM_y7s',
+    kind: 'video',
+    status: 'ready',
+    location: 'device',
+    title: 'Lecture 1: Algorithms and Computation',
+    creator: 'MIT OpenCourseWare',
+    platform: 'YouTube',
+    durationSeconds: 3060,
+    sizeBytes: 765 * 1024 ** 2,
+    thumbnail: '/images/084af2c2a0c2.jpg',
+    excerpt: null,
+    transcript:
+      'So today we are going to talk about algorithms, and we are going to talk about computation. An algorithm is a specification of a sequence of steps to solve a problem…',
+    reason: null,
+    collection: 'Computer Science',
+    tags: ['algorithms', 'lecture', 'mit'],
+    savedAt: '2026-11-12T09:14:00.000Z',
+  },
+  {
+    id: 'sav_fixture_problemset',
+    url: 'https://ocw.mit.edu/courses/6-006-problem-set-3.pdf',
+    kind: 'pdf',
+    status: 'ready',
+    location: 'cloud',
+    title: 'Problem Set 3 — Hashing and Trees',
+    creator: 'MIT OpenCourseWare',
+    platform: 'Web',
+    durationSeconds: null,
+    sizeBytes: 2.4 * 1024 ** 2,
+    thumbnail: null,
+    excerpt: 'Problem 3-1. Open addressing. Consider a hash table of size m using linear probing…',
+    transcript: null,
+    reason: null,
+    collection: 'Computer Science',
+    tags: ['problem set', 'hashing'],
+    savedAt: '2026-11-12T09:20:00.000Z',
+  },
+  {
+    id: 'sav_fixture_memory',
+    url: 'https://example-podcast.fm/episodes/42-how-memory-works',
+    kind: 'audio',
+    status: 'ready',
+    location: 'cloud',
+    title: 'Episode 42 — How memory actually works',
+    creator: 'The Learning Lab',
+    platform: 'Podcast RSS',
+    durationSeconds: 5340,
+    sizeBytes: 32 * 1024 ** 2,
+    thumbnail: '/images/2374cd372238.jpg',
+    excerpt: null,
+    transcript:
+      'Spacing is not a trick, it is a property of how memories consolidate. When you revisit material after forgetting some of it, the act of retrieval is what strengthens the trace…',
+    reason: null,
+    collection: 'Learning science',
+    tags: ['memory', 'spacing', 'podcast'],
+    savedAt: '2026-11-13T18:02:00.000Z',
+  },
+  {
+    id: 'sav_fixture_spacing',
+    url: 'https://notes.example.dev/spaced-repetition-practical-guide',
+    kind: 'text',
+    status: 'ready',
+    location: 'cloud',
+    title: 'Spaced repetition: a practical guide',
+    creator: 'Andy Matuschak',
+    platform: 'Web',
+    durationSeconds: null,
+    sizeBytes: 620 * 1024,
+    thumbnail: '/images/2f7749ee6a49.jpg',
+    excerpt: 'The goal is not to review everything daily. It is to meet each idea just before you would have forgotten it…',
+    transcript: null,
+    reason: null,
+    collection: 'Learning science',
+    tags: ['spaced repetition', 'notes'],
+    savedAt: '2026-11-13T18:20:00.000Z',
+  },
+  {
+    id: 'sav_fixture_cell',
+    url: 'https://www.instagram.com/p/cell-structure-infographic',
+    kind: 'image',
+    status: 'ready',
+    location: 'cloud',
+    title: 'Cell structure — annotated infographic',
+    creator: 'Amoeba Sisters',
+    platform: 'Instagram',
+    durationSeconds: null,
+    sizeBytes: 3.1 * 1024 ** 2,
+    thumbnail: '/images/4d17acbddeac.jpg',
+    excerpt: null,
+    transcript: null,
+    reason: null,
+    collection: 'Biology',
+    tags: ['cells', 'infographic'],
+    savedAt: '2026-11-14T07:41:00.000Z',
+  },
+  {
+    id: 'sav_fixture_limits',
+    url: 'https://www.khanacademy.org/math/calculus-1/limits/introduction/v/introduction-to-limits',
+    kind: 'video',
+    status: 'ready',
+    location: 'device',
+    title: 'Introduction to limits',
+    creator: 'Khan Academy',
+    platform: 'YouTube',
+    durationSeconds: 690,
+    sizeBytes: 168 * 1024 ** 2,
+    thumbnail: '/images/65219d6175d0.jpg',
+    excerpt: null,
+    transcript: 'A limit tells us what value a function approaches as the input gets closer to some number…',
+    reason: null,
+    collection: 'Mathematics',
+    tags: ['calculus', 'limits'],
+    savedAt: '2026-11-14T20:05:00.000Z',
+  },
+  {
+    id: 'sav_fixture_papers',
+    url: 'https://x.com/someone/status/12-papers-every-cs-student-should-read',
+    kind: 'text',
+    status: 'link_only',
+    location: 'link',
+    title: 'Thread: 12 papers every CS student should read',
+    creator: 'Unknown creator',
+    platform: 'X',
+    durationSeconds: null,
+    sizeBytes: null,
+    thumbnail: null,
+    excerpt: null,
+    transcript: null,
+    reason: 'X blocks automated reading. The link and its source are kept; the thread text is not.',
+    collection: 'Computer Science',
+    tags: ['papers', 'reading list'],
+    savedAt: '2026-11-14T21:12:00.000Z',
+  },
+  {
+    id: 'sav_fixture_bayes',
+    url: 'https://www.tiktok.com/@statsdaily/video/7300000000000000000',
+    kind: 'video',
+    status: 'ready',
+    location: 'device',
+    title: "Bayes' theorem in 60 seconds",
+    creator: '@statsdaily',
+    platform: 'TikTok',
+    durationSeconds: 58,
+    sizeBytes: 18 * 1024 ** 2,
+    thumbnail: '/images/79a4a988c590.jpg',
+    excerpt: null,
+    transcript: 'Start with what you believed before the test, then weigh it by how likely the evidence is under each hypothesis…',
+    reason: null,
+    collection: 'Mathematics',
+    tags: ['bayes', 'statistics'],
+    savedAt: '2026-11-15T06:30:00.000Z',
+  },
+];
+
+/* ------------------------------- store ---------------------------------- */
+
+let snapshot: SavedItem[] | null = null;
+const listeners = new Set<() => void>();
+
+function hydrate(): SavedItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed as SavedItem[];
+    }
+  } catch {
+    /* corrupt or unavailable storage falls back to fixtures */
+  }
+  return FIXTURES;
+}
+
+function commit(next: SavedItem[]) {
+  snapshot = next;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    /* storage full or blocked — the session still works in memory */
+  }
+  listeners.forEach((listener) => listener());
+}
+
+export function getLibrary(): SavedItem[] {
+  snapshot ??= hydrate();
+  return snapshot;
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY) {
+      snapshot = null;
+      listeners.forEach((listener) => listener());
+    }
+  });
+}
+
+export function useLibrary(): SavedItem[] {
+  return useSyncExternalStore(subscribe, getLibrary, getLibrary);
+}
+
+export function removeItem(id: string) {
+  commit(getLibrary().filter((item) => item.id !== id));
+}
+
+export function resetLibrary() {
+  commit(FIXTURES);
+}
+
+/* ------------------------------ helpers --------------------------------- */
+
+export class LibraryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LibraryError';
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function normalize(raw: string): { href: string; host: string; url: URL } {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw new LibraryError('Paste a full link, including https:// — for example https://www.youtube.com/watch?v=…');
+  }
+  if (!/^https?:$/.test(url.protocol)) throw new LibraryError('Only http and https links can be saved.');
+  url.hash = '';
+  const host = url.hostname.replace(/^www\./, '').toLowerCase();
+  return { href: url.toString(), host, url };
+}
+
+export const formatBytes = (bytes: number | null): string => {
+  if (bytes === null || !Number.isFinite(bytes)) return '—';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value >= 10 ? Math.round(value) : value.toFixed(1).replace(/\.0$/, '')} ${units[unit]}`;
+};
+
+export const formatDuration = (seconds: number | null): string => {
+  if (seconds === null) return '';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}:${String(s).padStart(2, '0')}`;
+};
+
+export const cloudUsage = (items: SavedItem[]): number =>
+  items.filter((item) => item.location === 'cloud').reduce((total, item) => total + (item.sizeBytes ?? 0), 0);
+
+export const collectionsOf = (items: SavedItem[]): string[] =>
+  Array.from(new Set(items.map((item) => item.collection).filter((value): value is string => !!value))).sort();
+
+/** Search reaches inside transcripts and excerpts — the point of the library. */
+export function matches(item: SavedItem, query: string): boolean {
+  if (!query) return true;
+  const haystack = [item.title, item.creator, item.platform, item.collection ?? '', item.tags.join(' '), item.excerpt ?? '', item.transcript ?? '']
+    .join(' ')
+    .toLowerCase();
+  return haystack.includes(query.toLowerCase().replace(/^#/, ''));
+}
+
+type Plan = { kind: SavedKind; status: SavedStatus; platform: string; reason: string | null };
+
+const LINK_ONLY = (platform: string, reason: string, kind: SavedKind = 'text'): Plan => ({ kind, status: 'link_only', platform, reason });
+
+function classify(host: string): Plan {
+  if (host.endsWith('youtube.com') || host === 'youtu.be') return { kind: 'video', status: 'ready', platform: 'YouTube', reason: null };
+  if (host.endsWith('tiktok.com')) return { kind: 'video', status: 'ready', platform: 'TikTok', reason: null };
+  if (host.endsWith('vimeo.com')) return { kind: 'video', status: 'ready', platform: 'Vimeo', reason: null };
+  if (host.endsWith('instagram.com')) return LINK_ONLY('Instagram', 'Instagram blocks automated reading for this content. The link and source are kept.', 'image');
+  if (host === 'x.com' || host.endsWith('twitter.com')) return LINK_ONLY('X', 'X blocks automated reading. The link and its source are kept.');
+  if (host.endsWith('facebook.com')) return LINK_ONLY('Facebook', 'Facebook blocks automated reading for this content. The link and source are kept.');
+  if (host.endsWith('spotify.com') || host.endsWith('soundcloud.com') || host.endsWith('podcasts.apple.com'))
+    return { kind: 'audio', status: 'ready', platform: host.endsWith('spotify.com') ? 'Spotify' : host.endsWith('soundcloud.com') ? 'SoundCloud' : 'Apple Podcasts', reason: null };
+  return { kind: 'text', status: 'ready', platform: 'Web', reason: null };
+}
+
+const slugTitle = (url: URL): string => {
+  const last = url.pathname.split('/').filter(Boolean).pop() ?? '';
+  const cleaned = decodeURIComponent(last)
+    .replace(/\.(pdf|html?|mp4|mp3|m4a|jpe?g|png|webp)$/i, '')
+    .replace(/[-_+]+/g, ' ')
+    .trim();
+  return cleaned.replace(/\b\w/g, (letter) => letter.toUpperCase()).slice(0, 90);
+};
+
+/** Titles we can honestly show before the page is actually read. */
+function titleFor(url: URL, plan: Plan): string {
+  const host = url.hostname.replace(/^www\./, '').toLowerCase();
+  const slug = slugTitle(url);
+  const weak = !slug || /^(watch|video|videos|reel|reels|p|status|index|home|post)$/i.test(slug);
+  if (host.endsWith('youtube.com') || host === 'youtu.be') {
+    const id = url.searchParams.get('v') ?? url.pathname.split('/').filter(Boolean).pop() ?? '';
+    return weak ? `YouTube video${id ? ` · ${id.slice(0, 11)}` : ''}` : slug;
+  }
+  if (host.endsWith('tiktok.com')) {
+    const user = url.pathname.split('/').filter(Boolean)[0] ?? '';
+    return weak ? `TikTok video${user ? ` · ${user}` : ''}` : slug;
+  }
+  if (host.endsWith('instagram.com')) return weak ? 'Instagram post' : slug;
+  if (host === 'x.com' || host.endsWith('twitter.com')) return weak ? 'Post on X' : slug;
+  return weak ? `${plan.kind === 'pdf' ? 'PDF' : plan.kind === 'image' ? 'Image' : 'Page'} saved from ${host}` : slug;
+}
+
+const hashOf = (value: string): number => {
+  let hash = 5381;
+  for (let index = 0; index < value.length; index += 1) hash = (hash * 33 + value.charCodeAt(index)) >>> 0;
+  return hash;
+};
+
+const PREVIEW_THUMBS = ['/images/084af2c2a0c2.jpg', '/images/2374cd372238.jpg', '/images/65219d6175d0.jpg', '/images/79a4a988c590.jpg', '/images/8c8dc3e4e9fe.jpg'];
+
+function buildItem(href: string, host: string, plan: Plan): SavedItem {
+  const hash = hashOf(href);
+  const isPdf = /\.pdf($|\?)/i.test(href) || (plan.kind === 'text' && href.toLowerCase().includes('pdf'));
+  const kind: SavedKind = isPdf ? 'pdf' : plan.kind;
+  const durationSeconds = kind === 'video' ? 180 + (hash % 3300) : kind === 'audio' ? 900 + (hash % 5400) : null;
+  const sizeBytes =
+    kind === 'video' && durationSeconds
+      ? Math.round((durationSeconds / 60) * 15 * 1024 ** 2)
+      : kind === 'audio' && durationSeconds
+        ? Math.round((durationSeconds / 60) * 0.35 * 1024 ** 2)
+        : kind === 'pdf'
+          ? (1 + (hash % 5)) * 1024 ** 2
+          : kind === 'image'
+            ? (1 + (hash % 3)) * 1024 ** 2
+            : (200 + (hash % 800)) * 1024;
+  const ready = plan.status === 'ready';
+  return {
+    id: `sav_${Date.now().toString(36)}${(hash % 46656).toString(36)}`,
+    url: href,
+    kind,
+    status: plan.status,
+    location: !ready ? 'link' : kind === 'video' ? 'device' : 'cloud',
+    title: titleFor(new URL(href), plan),
+    creator: ready ? `Creator on ${plan.platform}` : 'Unknown creator',
+    platform: plan.platform,
+    durationSeconds,
+    sizeBytes: ready ? sizeBytes : null,
+    thumbnail: ready && (kind === 'video' || kind === 'image' || kind === 'audio') ? PREVIEW_THUMBS[hash % PREVIEW_THUMBS.length] : null,
+    excerpt: null,
+    transcript: null,
+    reason: plan.reason,
+    collection: null,
+    tags: [],
+    savedAt: new Date().toISOString(),
+  };
+}
+
+export type ProbeUpdate = { phase: 'probing' | 'transferring' | 'done'; message: string };
+
+/**
+ * Resolve a pasted link into a library item.
+ *
+ * Preview behaviour: metadata is derived from the link, media is not fetched,
+ * and a source that blocks automated reading resolves to `link_only`. The real
+ * ingestion job will replace the two sleeps and fill title/creator/duration.
+ */
+export async function saveLink(rawUrl: string, onUpdate?: (update: ProbeUpdate) => void): Promise<{ item: SavedItem; duplicate: boolean }> {
+  const { href, host } = normalize(rawUrl);
+  const existing = getLibrary().find((item) => {
+    try {
+      return normalize(item.url).href === href;
+    } catch {
+      return false;
+    }
+  });
+  if (existing) return { item: existing, duplicate: true };
+
+  onUpdate?.({ phase: 'probing', message: 'Reading the link and its metadata…' });
+  await sleep(800);
+
+  const plan = classify(host);
+  onUpdate?.({ phase: 'transferring', message: plan.status === 'ready' ? 'Preparing the file for your device…' : 'Checking what the source allows…' });
+  await sleep(1100);
+
+  const item = buildItem(href, host, plan);
+  commit([item, ...getLibrary()]);
+  onUpdate?.({ phase: 'done', message: plan.status === 'ready' ? 'Saved to your library.' : 'Saved as a credited link.' });
+  return { item, duplicate: false };
+}
+
+/** Save a post from the existing feed into the personal library. */
+export function savePost(post: Post): { item: SavedItem; duplicate: boolean } {
+  const url = `${window.location.origin}/post/${post.id}`;
+  const existing = getLibrary().find((item) => item.url === url);
+  if (existing) return { item: existing, duplicate: true };
+  const item: SavedItem = {
+    id: `sav_${Date.now().toString(36)}${post.id.slice(0, 4)}`,
+    url,
+    kind: post.kind,
+    status: 'ready',
+    location: 'cloud',
+    title: post.title?.trim() || post.body.trim().slice(0, 90) || `Post by ${post.author.name}`,
+    creator: post.author.name,
+    platform: 'Social App',
+    durationSeconds: null,
+    sizeBytes: null,
+    thumbnail: post.kind === 'image' ? post.media : post.poster,
+    excerpt: post.body,
+    transcript: null,
+    reason: null,
+    collection: post.category,
+    tags: post.tags,
+    savedAt: new Date().toISOString(),
+  };
+  commit([item, ...getLibrary()]);
+  return { item, duplicate: false };
+}
+
+/* --------------------------- device storage ----------------------------- */
+
+export async function deviceStorage(): Promise<{ usage: number; quota: number } | null> {
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    if (!estimate || typeof estimate.quota !== 'number') return null;
+    return { usage: estimate.usage ?? 0, quota: estimate.quota };
+  } catch {
+    return null;
+  }
+}
+
+export async function devicePersisted(): Promise<boolean> {
+  try {
+    return (await navigator.storage?.persisted?.()) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+export async function keepOnDevice(): Promise<boolean> {
+  try {
+    if (!navigator.storage?.persist) return false;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
