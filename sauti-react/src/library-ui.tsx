@@ -31,6 +31,7 @@ import {
   SOURCE_TYPE_HINT,
   isDeviceLibrary,
   isPending,
+  isPostSaved,
   setLibraryAccount,
   SOURCE_TYPE_SHORT,
   SOURCE_TYPE_LABEL,
@@ -703,8 +704,7 @@ export function SaveToLibrary({ post }: { post: Post }) {
   const notify = useContext(ToastContext);
   const { user } = useContext(AuthContext);
   const items = useLibrary();
-  const url = `${window.location.origin}/post/${post.id}`;
-  const saved = items.some((item) => item.url === url);
+  const saved = isPostSaved(items, post.id);
 
   return (
     <button

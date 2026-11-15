@@ -691,9 +691,13 @@ export async function saveLink(rawUrl: string, onUpdate?: (update: ProbeUpdate) 
 }
 
 /** Save a post from the existing feed into the personal library. */
+/** A feed post is saved if its item points at this post id, whatever host the link was built on. */
+export const isPostSaved = (items: SavedItem[], postId: string): boolean =>
+  items.some((item) => item.platform === 'Skill-Up' && item.url.endsWith(`/post/${postId}`));
+
 export async function savePost(post: Post): Promise<{ item: SavedItem; duplicate: boolean }> {
   const url = `${window.location.origin}/post/${post.id}`;
-  const existing = getLibrary().find((item) => item.url === url);
+  const existing = getLibrary().find((item) => isPostSaved([item], post.id));
   if (existing) return { item: existing, duplicate: true };
   const item: SavedItem = {
     id: `sav_${Date.now().toString(36)}${post.id.slice(0, 4)}`,

@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\IngestSavedItem;
+use App\Models\Post;
 use App\Models\SavedItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class SavedItemController extends Controller
 {
@@ -26,47 +29,67 @@ class SavedItemController extends Controller
     }
 
     /**
-     * Save a link or a post to the library. Idempotent per user and URL:
-     * saving the same source again returns the existing item.
+     * Save a feed post or a link. Idempotent per user and URL.
      */
     public function store(Request $request): JsonResponse
+    {
+        if ($request->filled('post_id')) {
+            return $this->storePost($request);
+        }
+
+        return $this->storeLink($request);
+    }
+
+    /**
+     * A feed post. Its credit, text and canonical URL come from the post
+     * record; anything the client sends for those fields is ignored.
+     */
+    private function storePost(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'post_id' => ['required', 'string', 'max:40'],
+            'collection' => ['nullable', 'string', 'max:60'],
+        ]);
+
+        $post = Post::with('author')->find($validated['post_id']);
+        if ($post === null) {
+            throw ValidationException::withMessages(['post_id' => 'That post no longer exists.']);
+        }
+
+        return $this->persist($request, [
+            'url' => rtrim((string) config('app.public_url'), '/').'/post/'.$post->id,
+            'title' => Str::limit($post->title ?: $post->body, 190, ''),
+            'creator' => $post->author?->name ?? $post->handle,
+            'platform' => 'Skill-Up',
+            'kind' => $this->postKind($post->kind),
+            'source_type' => 'provided',
+            'collection' => $post->category,
+            'excerpt' => Str::limit($post->body, 2000, ''),
+            'post_id' => $post->id,
+        ], needsFetch: false);
+    }
+
+    /**
+     * A link pasted by the user. The server reads it in the background; the
+     * client's guess at creator and platform is not stored.
+     */
+    private function storeLink(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'url' => ['required', 'string', 'max:2048', 'url:http,https'],
             'title' => ['required', 'string', 'max:200'],
-            'creator' => ['nullable', 'string', 'max:120'],
-            'platform' => ['nullable', 'string', 'max:60'],
             'kind' => ['required', Rule::in(SavedItem::KINDS)],
             'source_type' => ['required', Rule::in(SavedItem::SOURCE_TYPES)],
             'collection' => ['nullable', 'string', 'max:60'],
-            'thumbnail' => ['nullable', 'string', 'max:2048', 'url:http,https'],
-            'excerpt' => ['nullable', 'string', 'max:2000'],
-            'note' => ['nullable', 'string', 'max:2000'],
-            'post_id' => ['nullable', 'string', 'max:40'],
         ]);
 
-        $existing = SavedItem::where('user_id', $request->user()->id)
-            ->where('url', $validated['url'])
-            ->first();
-
-        if ($existing) {
-            return response()->json(['item' => $this->shape($existing), 'duplicate' => true]);
-        }
-
-        // Posts from the feed already carry their content; only links are read.
-        $needsFetch = ($validated['post_id'] ?? null) === null && $validated['kind'] !== 'post';
-
-        $item = SavedItem::create([
-            ...$validated,
-            'user_id' => $request->user()->id,
-            'status' => $needsFetch ? 'queued' : 'ready',
-        ]);
-
-        if ($needsFetch) {
-            IngestSavedItem::dispatch($item);
-        }
-
-        return response()->json(['item' => $this->shape($item), 'duplicate' => false], 201);
+        return $this->persist($request, [
+            'url' => $validated['url'],
+            'title' => $validated['title'],
+            'kind' => $validated['kind'],
+            'source_type' => $validated['source_type'],
+            'collection' => $validated['collection'] ?? null,
+        ], needsFetch: $validated['kind'] !== 'post');
     }
 
     /**
@@ -80,6 +103,40 @@ class SavedItemController extends Controller
         $savedItem->delete();
 
         return response()->json(['removed' => true]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function persist(Request $request, array $attributes, bool $needsFetch): JsonResponse
+    {
+        $userId = $request->user()->id;
+
+        $existing = SavedItem::where('user_id', $userId)
+            ->where('url', $attributes['url'])
+            ->first();
+
+        if ($existing) {
+            return response()->json(['item' => $this->shape($existing), 'duplicate' => true]);
+        }
+
+        $item = SavedItem::create([
+            ...$attributes,
+            'user_id' => $userId,
+            'status' => $needsFetch ? 'queued' : 'ready',
+            'fetched_at' => $needsFetch ? null : now(),
+        ]);
+
+        if ($needsFetch) {
+            IngestSavedItem::dispatch($item);
+        }
+
+        return response()->json(['item' => $this->shape($item), 'duplicate' => false], 201);
+    }
+
+    private function postKind(string $kind): string
+    {
+        return $kind === 'text' ? 'article' : $kind;
     }
 
     /**

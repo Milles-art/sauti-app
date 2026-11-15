@@ -2,12 +2,55 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Http;
+use Illuminate\Http\Client\ConnectionException;
+
 /**
  * Keeps server-side fetches away from internal networks. Only http(s) URLs
- * whose host resolves to a public address are allowed.
+ * whose host resolves to a public address are allowed, and every redirect hop
+ * is checked the same way before the link is handed to a downloader.
  */
 class UrlGuard
 {
+    private const MAX_REDIRECTS = 5;
+
+    /**
+     * Follow redirects one hop at a time and return the final public URL.
+     *
+     * @throws MediaFetchException
+     */
+    public static function resolveFinal(string $url): string
+    {
+        $current = $url;
+
+        for ($hop = 0; $hop <= self::MAX_REDIRECTS; $hop++) {
+            self::assertPublicHttp($current);
+
+            try {
+                $response = Http::timeout(10)
+                    ->withOptions(['allow_redirects' => false])
+                    ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Skill-Up/1.0)'])
+                    ->head($current);
+            } catch (ConnectionException) {
+                // Some sites refuse HEAD or stall; the downloader will report the failure.
+                return $current;
+            }
+
+            if (! in_array($response->status(), [301, 302, 303, 307, 308], true)) {
+                return $current;
+            }
+
+            $location = $response->header('Location');
+            if ($location === '') {
+                return $current;
+            }
+
+            $current = self::absolute($current, $location);
+        }
+
+        throw new MediaFetchException('This link redirects too many times to be read.');
+    }
+
     /**
      * @throws MediaFetchException
      */
@@ -33,5 +76,33 @@ class UrlGuard
         )) {
             throw new MediaFetchException('That address is not a public web link.');
         }
+    }
+
+    /**
+     * Turn a Location header into an absolute URL relative to the request.
+     *
+     * @throws MediaFetchException
+     */
+    private static function absolute(string $base, string $location): string
+    {
+        if (preg_match('#^https?://#i', $location)) {
+            return $location;
+        }
+
+        $parts = parse_url($base);
+        $origin = ($parts['scheme'] ?? 'https').'://'.($parts['host'] ?? '');
+        if (isset($parts['port'])) {
+            $origin .= ':'.$parts['port'];
+        }
+
+        if (str_starts_with($location, '//')) {
+            return ($parts['scheme'] ?? 'https').':'.$location;
+        }
+
+        if (str_starts_with($location, '/')) {
+            return $origin.$location;
+        }
+
+        throw new MediaFetchException('This link redirects somewhere that cannot be followed safely.');
     }
 }

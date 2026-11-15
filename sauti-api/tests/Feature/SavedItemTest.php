@@ -3,9 +3,13 @@
 namespace Tests\Feature;
 
 use App\Jobs\IngestSavedItem;
+use App\Models\Post;
 use App\Models\SavedItem;
 use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -19,6 +23,19 @@ class SavedItemTest extends TestCase
         parent::setUp();
 
         Process::fake(['*' => Process::result(output: $this->ytdlpJson())]);
+        $this->fakeHttp([]);
+    }
+
+    /**
+     * Stubs are matched in order, so the specific ones go first and the
+     * catch-all (every other URL answers 200) goes last.
+     *
+     * @param  array<string, mixed>  $stubs
+     */
+    private function fakeHttp(array $stubs): void
+    {
+        Http::swap(new Factory);
+        Http::fake([...$stubs, '*' => Http::response('', 200)]);
     }
 
     private function ytdlpJson(array $overrides = []): string
@@ -59,11 +76,15 @@ class SavedItemTest extends TestCase
             ->postJson('/api/saves', $this->payload())
             ->assertCreated()
             ->assertJsonPath('duplicate', false)
-            ->assertJsonPath('item.sourceType', 'captured')
-            ->assertJsonPath('item.creator', 'MIT OpenCourseWare')
-            ->assertJsonPath('item.platform', 'YouTube');
+            ->assertJsonPath('item.sourceType', 'captured');
 
-        $this->assertDatabaseHas('saved_items', ['user_id' => $user->id, 'kind' => 'video']);
+        // The creator comes from the source read in the job, not the request.
+        $this->assertDatabaseHas('saved_items', [
+            'user_id' => $user->id,
+            'kind' => 'video',
+            'creator' => 'MIT OpenCourseWare',
+            'platform' => 'YouTube',
+        ]);
     }
 
     public function test_saving_the_same_url_twice_keeps_one_item(): void
@@ -162,13 +183,11 @@ class SavedItemTest extends TestCase
         Queue::assertPushed(IngestSavedItem::class, 1);
         $this->assertDatabaseHas('saved_items', ['status' => 'queued']);
 
+        $this->seed(DatabaseSeeder::class);
+        $post = Post::firstOrFail();
+
         $this->actingAs($user, 'sanctum')
-            ->postJson('/api/saves', $this->payload([
-                'url' => 'https://www.skill-up.test/post/abc',
-                'kind' => 'post',
-                'source_type' => 'provided',
-                'post_id' => 'abc',
-            ]))
+            ->postJson('/api/saves', ['post_id' => $post->id])
             ->assertJsonPath('item.status', 'ready');
         Queue::assertPushed(IngestSavedItem::class, 1);
     }
@@ -185,6 +204,101 @@ class SavedItemTest extends TestCase
 
         Process::assertNothingRan();
         $this->assertSame(3, SavedItem::where('status', 'failed')->count());
+    }
+
+    public function test_a_redirect_to_an_internal_address_is_refused_before_download(): void
+    {
+        $this->fakeHttp(['https://short.example.test/*' => Http::response('', 302, ['Location' => 'http://127.0.0.1:8001/api/user'])]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', $this->payload(['url' => 'https://short.example.test/abc']))
+            ->assertCreated();
+
+        $this->assertSame('failed', SavedItem::first()->status);
+        $this->assertStringContainsString('not a public web link', SavedItem::first()->failure_reason);
+        Process::assertNothingRan();
+    }
+
+    public function test_a_public_redirect_is_followed_and_the_final_url_is_downloaded(): void
+    {
+        $this->fakeHttp([
+            'https://short.example.test/abc' => Http::response('', 301, ['Location' => '/watch?v=abc123']),
+        ]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', $this->payload(['url' => 'https://short.example.test/abc']))
+            ->assertCreated();
+
+        $this->assertSame('ready', SavedItem::first()->status);
+        Process::assertRan(fn ($process) => in_array('https://short.example.test/watch?v=abc123', $process->command, true));
+    }
+
+    public function test_a_redirect_loop_fails_safely(): void
+    {
+        $this->fakeHttp(['https://loop.example.test/*' => Http::response('', 302, ['Location' => 'https://loop.example.test/again'])]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', $this->payload(['url' => 'https://loop.example.test/start']))
+            ->assertCreated();
+
+        $this->assertSame('failed', SavedItem::first()->status);
+        $this->assertStringContainsString('too many times', SavedItem::first()->failure_reason);
+        Process::assertNothingRan();
+    }
+
+    public function test_a_post_is_saved_with_credit_from_the_database_not_the_client(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $post = Post::with('author')->firstOrFail();
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', [
+                'post_id' => $post->id,
+                'url' => 'https://evil.example.test/forged',
+                'title' => 'Forged title',
+                'creator' => 'Someone Else',
+                'platform' => 'YouTube',
+                'source_type' => 'captured',
+                'kind' => 'video',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('item.status', 'ready')
+            ->assertJsonPath('item.creator', $post->author->name)
+            ->assertJsonPath('item.platform', 'Skill-Up')
+            ->assertJsonPath('item.sourceType', 'provided')
+            ->assertJsonPath('item.url', rtrim(config('app.public_url'), '/').'/post/'.$post->id);
+
+        $this->assertDatabaseMissing('saved_items', ['url' => 'https://evil.example.test/forged']);
+        Process::assertNothingRan();
+    }
+
+    public function test_saving_a_post_twice_from_different_hosts_is_one_item(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $post = Post::firstOrFail();
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')->postJson('/api/saves', ['post_id' => $post->id])->assertCreated();
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', ['post_id' => $post->id, 'url' => 'http://192.168.1.9:5190/post/'.$post->id])
+            ->assertOk()
+            ->assertJsonPath('duplicate', true);
+
+        $this->assertSame(1, SavedItem::where('user_id', $user->id)->count());
+    }
+
+    public function test_an_unknown_post_is_rejected(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', ['post_id' => 'does-not-exist'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['post_id']);
     }
 
     public function test_users_cannot_remove_each_others_items(): void

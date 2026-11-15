@@ -56,6 +56,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Public Site URL
+    |--------------------------------------------------------------------------
+    |
+    | The address people open in a browser. Canonical links to posts (for
+    | example the source of a saved post) are built from this, so they do not
+    | depend on the host a request happened to arrive on.
+    |
+    */
+
+    'public_url' => env('APP_PUBLIC_URL', 'http://127.0.0.1:5190'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

@@ -45,8 +45,8 @@ Goal: any supported link becomes a real item with its file, or an honest failure
 | A1 | Saves API, idempotency, provenance validation | ✅ Done |
 | A2 | Link reading via yt-dlp metadata, queue job, status states | ✅ Done |
 | A3 | Worker supervised by systemd | ✅ Done (needs linger for logout) |
-| A4 | **Canonical post URLs** server-side; feed saves stop sending client URLs | Post saves produce the same URL regardless of the host the client runs on |
-| A5 | **Redirect and DNS-rebinding safety.** Re-check the resolved address for every redirect and pin it for the actual download. Today's check runs once, before yt-dlp, which follows redirects itself | A test with a redirect to `127.0.0.1` fails safely |
+| A4 | **Canonical post URLs** server-side; feed saves take URL, creator and text from the post record | ✅ Done. Forged client fields are ignored; URL uses `APP_PUBLIC_URL` |
+| A5 | **Redirect safety.** Each hop is followed by the server and checked before the link goes to yt-dlp; redirect loops fail safely | ✅ Done for redirects. **Still open:** DNS-rebinding pinning. yt-dlp resolves the final host itself, so this needs the sandbox from A6 |
 | A6 | **Media download pipeline.** yt-dlp picks format under size rules, ffmpeg normalises (≤1080p, H.264/AAC for video, Opus mono for speech audio), thumbnail stored, SHA-256 computed | A YouTube video of known length produces a file under the size cap, with a hash and a thumbnail |
 | A7 | **Transcript.** Subtitles first (yt-dlp `--write-subs`), speech-to-text as fallback | A caption track is stored on the item and returned by the API |
 | A8 | **Store-and-forward video.** Signed, short-lived download URL for the device. Server deletes its copy after the device confirms receipt, or after 24 h | Device receives the file; server copy is gone afterwards (test with a fake device) |

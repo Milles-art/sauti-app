@@ -29,7 +29,7 @@ class MediaMetadata
      */
     public function fetch(string $url): array
     {
-        UrlGuard::assertPublicHttp($url);
+        $target = UrlGuard::resolveFinal($url);
 
         $result = Process::timeout((int) config('services.ytdlp.timeout', 60))->run([
             config('services.ytdlp.binary', 'yt-dlp'),
@@ -39,7 +39,7 @@ class MediaMetadata
             '--no-download',
             '--dump-single-json',
             '--',
-            $url,
+            $target,
         ]);
 
         if (! $result->successful()) {
