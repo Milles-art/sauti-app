@@ -89,7 +89,7 @@ export function Loading() {
           <Headphones size={24} />
         </span>
         <h2>Loading</h2>
-        <p>Fetching the latest from Sauti.</p>
+        <p>Fetching the latest from Skill-Up.</p>
       </div>
     </div>
   );

@@ -125,7 +125,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     response = await fetch(`${BASE_URL}${path}`, { ...init, headers });
   } catch {
-    throw new ApiError(`The Sauti API could not be reached at ${BASE_URL}. Check that it is running, then try again.`);
+    throw new ApiError(`The Skill-Up API could not be reached at ${BASE_URL}. Check that it is running, then try again.`);
   }
 
   if (response.status === 401) {
@@ -144,7 +144,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new ApiError(`The Sauti API responded with ${response.status}.`, response.status);
+    throw new ApiError(`The Skill-Up API responded with ${response.status}.`, response.status);
   }
 
   return (await response.json()) as T;

@@ -244,7 +244,7 @@ const listeners = new Set<() => void>();
 /** Old saved items predate the trust label; derive it from what we already know. */
 function deriveSourceType(item: Pick<SavedItem, 'status' | 'location' | 'platform'>): SavedSourceType {
   if (item.status === 'link_only' || item.location === 'link') return 'link';
-  return item.platform === 'Social App' ? 'provided' : 'captured';
+  return item.platform === 'Skill-Up' || item.platform === 'Social App' ? 'provided' : 'captured';
 }
 
 function hydrate(): SavedItem[] {
@@ -518,7 +518,7 @@ export function savePost(post: Post): { item: SavedItem; duplicate: boolean } {
     location: 'cloud',
     title: post.title?.trim() || post.body.trim().slice(0, 90) || `Post by ${post.author.name}`,
     creator: post.author.name,
-    platform: 'Social App',
+    platform: 'Skill-Up',
     durationSeconds: null,
     sizeBytes: null,
     thumbnail: post.kind === 'image' ? post.media : post.poster,
