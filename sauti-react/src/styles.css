@@ -94,6 +94,7 @@
 .badge-device{border-color:color-mix(in oklch,var(--primary),transparent 60%);color:color-mix(in oklch,var(--primary),var(--foreground) 20%);background:color-mix(in oklch,var(--primary),transparent 93%)}
 .badge-cloud{border-color:color-mix(in oklch,var(--secondary-foreground),transparent 65%);color:var(--secondary-foreground);background:var(--secondary)}
 .badge-link{border-style:dashed}
+.badge-failed{color:var(--destructive);border-color:color-mix(in oklch,var(--destructive),transparent 60%);background:color-mix(in oklch,var(--destructive),transparent 92%)}
 .badge-collection{background:var(--accent);color:var(--accent-foreground);border-color:transparent}
 
 /* Library item dialog */

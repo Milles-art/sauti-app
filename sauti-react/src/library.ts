@@ -1,19 +1,20 @@
 import { useSyncExternalStore } from 'react';
-import type { Post } from './api';
+import { api, tokenStore, type NewSave, type Post, type SaveRecord } from './api';
 
 /*
- * Library model + local adapter.
+ * Library model.
  *
- * FRONTEND-FIRST BUILD: everything below runs in the browser against
- * localStorage with preview fixtures. It is the shape the real API will
- * return, so wiring the backend later means replacing this adapter — not
- * rewriting the screens. Nothing here claims a download happened: ready
- * fixtures are labelled preview data in the UI, and new links resolve to
- * `link_only` unless a real ingestion service fills in the file.
+ * Two sources share one shape:
+ * - Signed out: a browser-only copy in localStorage, with preview fixtures.
+ *   Nothing here is fetched; new links keep their client-side guess until
+ *   the user signs in.
+ * - Signed in: the account's library from /api/saves. Links are read by the
+ *   server (yt-dlp, metadata only), so creator, platform and duration come
+ *   from the source once status is `ready`.
  */
 
 export type SavedKind = 'video' | 'audio' | 'text' | 'pdf' | 'image';
-export type SavedStatus = 'ready' | 'link_only' | 'failed';
+export type SavedStatus = 'queued' | 'fetching' | 'ready' | 'link_only' | 'failed';
 export type SavedLocation = 'device' | 'cloud' | 'link';
 
 /**
@@ -66,10 +67,9 @@ export type SavedItem = {
 /** 5 GB of cloud storage per user (locked decision). Video stays on the device. */
 export const CLOUD_QUOTA_BYTES = 5 * 1024 ** 3;
 
-/** True until the ingestion API exists; the UI says so instead of pretending. */
-export const LIBRARY_PREVIEW = true;
-
 const STORAGE_KEY = 'sauti-library-v1';
+const REMOTE_PREFIX = 'srv_';
+const USER_KEY = 'sauti-user';
 
 const FIXTURES: SavedItem[] = [
   {
@@ -238,7 +238,20 @@ const FIXTURES: SavedItem[] = [
 
 /* ------------------------------- store ---------------------------------- */
 
+/** The signed-in user id, if a session is cached; lets the first render skip the browser copy. */
+function cachedUserId(): number | null {
+  try {
+    if (!tokenStore.get()) return null;
+    const user = JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as { id?: unknown } | null;
+    return typeof user?.id === 'number' ? user.id : null;
+  } catch {
+    return null;
+  }
+}
+
 let snapshot: SavedItem[] | null = null;
+let accountUserId: number | null = cachedUserId();
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
 /** Old saved items predate the trust label; derive it from what we already know. */
@@ -247,7 +260,8 @@ function deriveSourceType(item: Pick<SavedItem, 'status' | 'location' | 'platfor
   return item.platform === 'Skill-Up' || item.platform === 'Social App' ? 'provided' : 'captured';
 }
 
-function hydrate(): SavedItem[] {
+/** The browser copy, or null when nothing has been saved here yet. */
+function readDeviceCopy(): SavedItem[] | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -259,23 +273,37 @@ function hydrate(): SavedItem[] {
   } catch {
     /* corrupt or unavailable storage falls back to fixtures */
   }
-  return FIXTURES;
+  return null;
 }
 
-function commit(next: SavedItem[]) {
-  snapshot = next;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    /* storage full or blocked — the session still works in memory */
-  }
+function hydrate(): SavedItem[] {
+  return readDeviceCopy() ?? FIXTURES;
+}
+
+function emit() {
   listeners.forEach((listener) => listener());
 }
 
+/** Signed-in libraries live on the server; only the browser copy is persisted here. */
+function commit(next: SavedItem[]) {
+  snapshot = next;
+  if (accountUserId === null) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* storage full or blocked — the session still works in memory */
+    }
+  }
+  emit();
+}
+
 export function getLibrary(): SavedItem[] {
-  snapshot ??= hydrate();
+  snapshot ??= accountUserId !== null ? [] : hydrate();
   return snapshot;
 }
+
+/** True when the library is the browser-only copy (signed out). */
+export const isDeviceLibrary = (): boolean => accountUserId === null;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -286,9 +314,9 @@ function subscribe(listener: () => void) {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key === STORAGE_KEY) {
+    if (event.key === STORAGE_KEY && accountUserId === null) {
       snapshot = null;
-      listeners.forEach((listener) => listener());
+      emit();
     }
   });
 }
@@ -299,10 +327,156 @@ export function useLibrary(): SavedItem[] {
 
 export function removeItem(id: string) {
   commit(getLibrary().filter((item) => item.id !== id));
+  const serverId = remoteId(id);
+  if (serverId !== null) {
+    api.deleteSave(serverId).catch(() => void refreshRemote());
+  }
 }
 
 export function resetLibrary() {
-  commit(FIXTURES);
+  if (accountUserId === null) commit(FIXTURES);
+}
+
+/* ------------------------------ account ---------------------------------- */
+
+const remoteId = (id: string): number | null => (id.startsWith(REMOTE_PREFIX) ? Number(id.slice(REMOTE_PREFIX.length)) : null);
+
+export const isPending = (item: SavedItem) => item.id.startsWith(REMOTE_PREFIX) && (item.status === 'queued' || item.status === 'fetching');
+
+/** Map an API record into the screen model. Location is 'link' because no file is stored yet. */
+function fromServer(record: SaveRecord): SavedItem {
+  const kind: SavedKind = record.kind === 'video' || record.kind === 'audio' || record.kind === 'pdf' || record.kind === 'image' ? record.kind : 'text';
+  return {
+    id: `${REMOTE_PREFIX}${record.id}`,
+    url: record.url,
+    kind,
+    status: record.status,
+    location: 'link',
+    sourceType: record.sourceType,
+    title: record.title,
+    creator: record.creator ?? 'Unknown creator',
+    platform: record.platform ?? 'Web',
+    durationSeconds: record.durationSeconds,
+    sizeBytes: null,
+    thumbnail: record.thumbnail,
+    excerpt: record.excerpt,
+    transcript: null,
+    reason: record.failureReason,
+    collection: record.collection,
+    tags: [],
+    savedAt: record.savedAt ?? new Date().toISOString(),
+  };
+}
+
+function toServerKind(kind: SavedKind): string {
+  return kind === 'text' ? 'article' : kind;
+}
+
+const postIdOf = (url: string): string | null => /\/post\/([A-Za-z0-9]+)$/.exec(url)?.[1] ?? null;
+
+/**
+ * What the server should store for an item. Links send only what the user
+ * sees and what the server cannot know yet; the server reads the rest.
+ * Feed posts already carry their creator and text, so they go as-is.
+ */
+function toServerPayload(item: SavedItem): NewSave {
+  const payload: NewSave = {
+    url: item.url,
+    title: item.title.slice(0, 200),
+    kind: toServerKind(item.kind),
+    source_type: item.sourceType,
+    collection: item.collection ?? undefined,
+  };
+  if (item.platform === 'Skill-Up') {
+    payload.creator = item.creator;
+    payload.platform = item.platform;
+    payload.post_id = postIdOf(item.url) ?? undefined;
+    payload.excerpt = item.excerpt?.slice(0, 2000) ?? undefined;
+  }
+  return payload;
+}
+
+/** Insert or replace by URL, keeping newest first. */
+function upsert(item: SavedItem): SavedItem[] {
+  const current = getLibrary();
+  const others = current.filter((entry) => entry.url !== item.url);
+  return [item, ...others];
+}
+
+let remoteRequest = 0;
+
+async function refreshRemote(): Promise<void> {
+  const request = ++remoteRequest;
+  const userId = accountUserId;
+  try {
+    const { items } = await api.saves();
+    if (request === remoteRequest && accountUserId === userId && userId !== null) {
+      snapshot = items.map(fromServer);
+      emit();
+    }
+  } catch {
+    /* keep what is on screen; the next refresh retries */
+  }
+  scheduleRefresh();
+}
+
+/** Re-read the account while any link is still being read by the server. */
+function scheduleRefresh() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = null;
+  if (accountUserId === null || !getLibrary().some(isPending)) return;
+  refreshTimer = setTimeout(() => void refreshRemote(), 2500);
+}
+
+const migratedKey = (userId: number) => `sauti-library-migrated-${userId}`;
+
+/**
+ * Copy links saved in this browser into the account, once per user. Only
+ * the URL, title and kind are sent: the server reads the source itself, so
+ * the browser's placeholder creator or duration is not carried over.
+ */
+async function migrateDeviceCopy(userId: number): Promise<void> {
+  try {
+    if (localStorage.getItem(migratedKey(userId)) === '1') return;
+  } catch {
+    return;
+  }
+  const local = (readDeviceCopy() ?? []).filter((item) => !item.id.startsWith('sav_fixture_') && !item.id.startsWith(REMOTE_PREFIX));
+  let failures = 0;
+  for (const item of local) {
+    try {
+      await api.createSave(toServerPayload(item));
+    } catch {
+      failures += 1;
+    }
+  }
+  if (failures === 0) {
+    try {
+      localStorage.setItem(migratedKey(userId), '1');
+    } catch {
+      /* the next sign-in will try again */
+    }
+  }
+}
+
+/**
+ * Switch the library to an account (or back to the browser copy on sign-out).
+ * Called whenever the signed-in user changes.
+ */
+export async function setLibraryAccount(userId: number | null): Promise<void> {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = null;
+  accountUserId = userId;
+  if (userId === null) {
+    snapshot = hydrate();
+    emit();
+    return;
+  }
+  snapshot = [];
+  emit();
+  await refreshRemote();
+  await migrateDeviceCopy(userId);
+  if (accountUserId === userId) await refreshRemote();
 }
 
 /* ------------------------------ helpers --------------------------------- */
@@ -476,9 +650,10 @@ export type ProbeUpdate = { phase: 'probing' | 'transferring' | 'done'; message:
 /**
  * Resolve a pasted link into a library item.
  *
- * Preview behaviour: metadata is derived from the link, media is not fetched,
- * and a source that blocks automated reading resolves to `link_only`. The real
- * ingestion job will replace the two sleeps and fill title/creator/duration.
+ * Signed in: the server stores the link and reads it in the background; the
+ * returned item is `queued` and the library refreshes until it is read.
+ * Signed out: metadata is derived from the link and not fetched, and a
+ * source that blocks automated reading resolves to `link_only`.
  */
 export async function saveLink(rawUrl: string, onUpdate?: (update: ProbeUpdate) => void): Promise<{ item: SavedItem; duplicate: boolean }> {
   const { href, host } = normalize(rawUrl);
@@ -490,6 +665,17 @@ export async function saveLink(rawUrl: string, onUpdate?: (update: ProbeUpdate) 
     }
   });
   if (existing) return { item: existing, duplicate: true };
+
+  if (accountUserId !== null) {
+    onUpdate?.({ phase: 'probing', message: 'Saving the link to your account…' });
+    const draft = buildItem(href, host, classify(host));
+    const { item: record, duplicate } = await api.createSave(toServerPayload(draft));
+    const item = fromServer(record);
+    commit(upsert(item));
+    onUpdate?.({ phase: 'done', message: 'Saved. The source is being read.' });
+    scheduleRefresh();
+    return { item, duplicate };
+  }
 
   onUpdate?.({ phase: 'probing', message: 'Reading the link and its metadata…' });
   await sleep(800);
@@ -505,7 +691,7 @@ export async function saveLink(rawUrl: string, onUpdate?: (update: ProbeUpdate) 
 }
 
 /** Save a post from the existing feed into the personal library. */
-export function savePost(post: Post): { item: SavedItem; duplicate: boolean } {
+export async function savePost(post: Post): Promise<{ item: SavedItem; duplicate: boolean }> {
   const url = `${window.location.origin}/post/${post.id}`;
   const existing = getLibrary().find((item) => item.url === url);
   if (existing) return { item: existing, duplicate: true };
@@ -529,8 +715,14 @@ export function savePost(post: Post): { item: SavedItem; duplicate: boolean } {
     tags: post.tags,
     savedAt: new Date().toISOString(),
   };
-  commit([item, ...getLibrary()]);
-  return { item, duplicate: false };
+  if (accountUserId === null) {
+    commit([item, ...getLibrary()]);
+    return { item, duplicate: false };
+  }
+  const { item: record, duplicate } = await api.createSave(toServerPayload(item));
+  const saved = fromServer(record);
+  commit(upsert(saved));
+  return { item: saved, duplicate };
 }
 
 /* --------------------------- device storage ----------------------------- */

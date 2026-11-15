@@ -35,7 +35,12 @@ class IngestSavedItem implements ShouldQueue
         try {
             $details = $metadata->fetch($item->url);
         } catch (MediaFetchException $exception) {
-            $item->update(['status' => 'failed', 'failure_reason' => $exception->getMessage()]);
+            // Nothing was captured, so the item keeps only its credited link.
+            $item->update([
+                'status' => 'failed',
+                'failure_reason' => $exception->getMessage(),
+                'source_type' => 'link',
+            ]);
 
             return;
         }

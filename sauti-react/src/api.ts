@@ -42,6 +42,40 @@ export type Post = {
   liked?: boolean;
 };
 
+export type SaveStatus = 'queued' | 'fetching' | 'ready' | 'failed';
+
+/** A library item as the API returns it (see SavedItemController::shape). */
+export type SaveRecord = {
+  id: number;
+  url: string;
+  title: string;
+  creator: string | null;
+  platform: string | null;
+  kind: string;
+  sourceType: 'captured' | 'provided' | 'link';
+  status: SaveStatus;
+  failureReason: string | null;
+  durationSeconds: number | null;
+  collection: string | null;
+  thumbnail: string | null;
+  excerpt: string | null;
+  note: string | null;
+  postId: string | null;
+  savedAt: string | null;
+};
+
+export type NewSave = {
+  url: string;
+  title: string;
+  kind: string;
+  source_type: SaveRecord['sourceType'];
+  creator?: string;
+  platform?: string;
+  collection?: string;
+  excerpt?: string;
+  post_id?: string;
+};
+
 export type Category = { name: string; image: string };
 export type TrendingTag = { tag: string; count: string };
 export type User = { id: number; name: string; email: string };
@@ -193,6 +227,10 @@ export const api = {
   deleteComment: (id: number) =>
     request<{ deleted: boolean; comments: number }>(`/comments/${id}`, { method: 'DELETE' }),
   createPost: (input: NewPost) => request<Post>('/posts', { method: 'POST', body: JSON.stringify(input) }),
+  saves: () => request<{ items: SaveRecord[] }>('/saves'),
+  createSave: (input: NewSave) =>
+    request<{ item: SaveRecord; duplicate: boolean }>('/saves', { method: 'POST', body: JSON.stringify(input) }),
+  deleteSave: (id: number) => request<{ removed: boolean }>(`/saves/${id}`, { method: 'DELETE' }),
   upload: (file: File, kind: 'image' | 'audio' | 'video') => {
     const form = new FormData();
     form.append('kind', kind);

@@ -146,6 +146,7 @@ class SavedItemTest extends TestCase
 
         $item = SavedItem::first();
         $this->assertSame('failed', $item->status);
+        $this->assertSame('link', $item->source_type);
         $this->assertSame('Could not read this link. It may be private, removed, or not supported yet.', $item->failure_reason);
         $this->assertStringNotContainsString('Sign in', $item->failure_reason);
     }

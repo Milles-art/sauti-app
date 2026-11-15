@@ -24,12 +24,14 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import type { Post } from './api';
+import type { Post, User } from './api';
 import { AuthContext, Link, PageHeading, ToastContext } from './ui';
 import {
   CLOUD_QUOTA_BYTES,
-  LIBRARY_PREVIEW,
   SOURCE_TYPE_HINT,
+  isDeviceLibrary,
+  isPending,
+  setLibraryAccount,
   SOURCE_TYPE_SHORT,
   SOURCE_TYPE_LABEL,
   cloudUsage,
@@ -49,6 +51,7 @@ import {
   type SavedItem,
   type SavedKind,
   type SavedSourceType,
+  type SavedStatus,
 } from './library';
 
 const KIND_META: Record<SavedKind, { label: string; Icon: LucideIcon }> = {
@@ -79,6 +82,31 @@ function LocationBadge({ item }: { item: SavedItem }) {
       <Link2 size={12} /> No file kept
     </span>
   );
+}
+
+const STATUS_LABEL: Partial<Record<SavedStatus, string>> = {
+  queued: 'Waiting to be read',
+  fetching: 'Reading the link…',
+  failed: 'Could not read',
+};
+
+/** Shown in place of the location badge while the server reads a link, or when it failed. */
+function StatusBadge({ item }: { item: SavedItem }) {
+  const pending = isPending(item);
+  return (
+    <span className={`badge-loc ${pending ? 'badge-link' : 'badge-failed'}`} title={item.reason ?? undefined}>
+      {pending ? <Loader2 className="spin" size={12} /> : <Link2 size={12} />} {STATUS_LABEL[item.status]}
+    </span>
+  );
+}
+
+/** Switches the library between the browser copy and the signed-in account. */
+export function LibrarySync({ user }: { user: User | null }) {
+  const userId = user?.id ?? null;
+  useEffect(() => {
+    void setLibraryAccount(userId);
+  }, [userId]);
+  return null;
 }
 
 const SOURCE_ICON: Record<SavedSourceType, LucideIcon> = {
@@ -149,11 +177,11 @@ export function LibraryPage() {
         </Link>
       </PageHeading>
 
-      {LIBRARY_PREVIEW && (
+      {isDeviceLibrary() && (
         <div className="preview-note" role="note">
           <span>
-            <strong>Preview data.</strong> Items are stored in this browser; the ingestion service is not connected yet. New links are read, not
-            downloaded.
+            <strong>Stored in this browser only.</strong> Sign in to keep your library on your account. Saved links are read by the server; no video
+            files are stored yet.
           </span>
           <button
             className="button ghost small"
@@ -280,7 +308,7 @@ export function LibraryPage() {
                   <span className="lib-card-meta">{item.creator}</span>
                   <span className="lib-card-source">{item.platform}</span>
                   <span className="lib-card-foot">
-                    <LocationBadge item={item} />
+                    {isPending(item) ? <StatusBadge item={item} /> : item.status === 'failed' ? <StatusBadge item={item} /> : <LocationBadge item={item} />}
                     {item.location === 'device' && <OfflineBadge />}
                     {item.durationSeconds ? <span className="lib-dim">{formatDuration(item.durationSeconds)}</span> : null}
                     {item.sizeBytes ? <span className="lib-dim">{formatBytes(item.sizeBytes)}</span> : null}
@@ -374,7 +402,7 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
           library.
         </p>
       )}
-      {item.status === 'link_only' && item.reason && (
+      {(item.status === 'link_only' || item.status === 'failed') && item.reason && (
         <p className="item-note warn">
           <Link2 size={14} /> {item.reason}
         </p>
@@ -425,7 +453,15 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
         </div>
         <div>
           <dt>Status</dt>
-          <dd>{item.status === 'ready' ? 'Material saved' : item.status === 'link_only' ? 'Link saved (credit intact)' : 'Failed'}</dd>
+          <dd>
+            {item.status === 'ready'
+              ? 'Saved'
+              : item.status === 'link_only'
+                ? 'Link saved (credit intact)'
+                : item.status === 'failed'
+                  ? 'Could not read this link'
+                  : STATUS_LABEL[item.status] ?? 'Saving'}
+          </dd>
         </div>
       </dl>
 
@@ -477,8 +513,11 @@ export function DownloaderPage() {
   const [phase, setPhase] = useState<Phase>('idle');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [result, setResult] = useState<SavedItem | null>(null);
-  const [recent, setRecent] = useState<SavedItem[]>([]);
+  const items = useLibrary();
+  const [resultId, setResultId] = useState<string | null>(null);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const result = items.find((item) => item.id === resultId) ?? null;
+  const recent = recentIds.map((id) => items.find((item) => item.id === id)).filter((item): item is SavedItem => !!item);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const busy = phase !== 'idle';
 
@@ -494,7 +533,7 @@ export function DownloaderPage() {
     event.preventDefault();
     if (!url.trim() || busy) return;
     setError('');
-    setResult(null);
+    setResultId(null);
     setPhase('probing');
     try {
       const { item, duplicate } = await saveLink(url, (update) => {
@@ -504,9 +543,19 @@ export function DownloaderPage() {
       setPhase('idle');
       setMessage('');
       setUrl('');
-      setResult(item);
-      setRecent((items) => [item, ...items.filter((entry) => entry.id !== item.id)].slice(0, 3));
-      notify(duplicate ? 'Already in your library' : item.status === 'ready' ? 'Saved to your library' : 'Saved as a credited link');
+      setResultId(item.id);
+      setRecentIds((ids) => [item.id, ...ids.filter((id) => id !== item.id)].slice(0, 3));
+      notify(
+        duplicate
+          ? 'Already in your library'
+          : isPending(item)
+            ? 'Saved. Reading the link now.'
+            : item.status === 'ready'
+              ? 'Saved to your library'
+              : item.status === 'failed'
+                ? 'Saved, but the link could not be read'
+                : 'Saved as a credited link',
+      );
     } catch (caught) {
       setPhase('idle');
       setMessage('');
@@ -607,7 +656,7 @@ export function DownloaderPage() {
             >
               <Share2 size={15} /> Share to WhatsApp
             </a>
-            <button className="button ghost small" onClick={() => setResult(null)}>
+            <button className="button ghost small" onClick={() => setResultId(null)}>
               Fetch another
             </button>
           </div>
@@ -661,13 +710,17 @@ export function SaveToLibrary({ post }: { post: Post }) {
     <button
       className={`button ghost small${saved ? ' saved' : ''}`}
       aria-pressed={saved}
-      onClick={() => {
+      onClick={async () => {
         if (!user) {
           notify('Sign in to save to your library.');
           return;
         }
-        const { duplicate } = savePost(post);
-        notify(duplicate ? 'Already in your library' : 'Saved to your library');
+        try {
+          const { duplicate } = await savePost(post);
+          notify(duplicate ? 'Already in your library' : 'Saved to your library');
+        } catch (caught) {
+          notify(caught instanceof Error ? caught.message : 'That post could not be saved.');
+        }
       }}
     >
       <Bookmark size={15} fill={saved ? 'currentColor' : 'none'} /> {saved ? 'Saved' : 'Save'}
