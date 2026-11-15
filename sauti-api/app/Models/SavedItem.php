@@ -11,6 +11,8 @@ class SavedItem extends Model
 
     public const KINDS = ['video', 'audio', 'article', 'pdf', 'image', 'post', 'link'];
 
+    public const STATUSES = ['queued', 'fetching', 'ready', 'failed'];
+
     protected $fillable = [
         'user_id',
         'url',
@@ -19,12 +21,23 @@ class SavedItem extends Model
         'platform',
         'kind',
         'source_type',
+        'status',
+        'failure_reason',
+        'duration_seconds',
+        'fetched_at',
         'collection',
         'thumbnail',
         'excerpt',
         'note',
         'post_id',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'fetched_at' => 'datetime',
+        ];
+    }
 
     public function user(): BelongsTo
     {

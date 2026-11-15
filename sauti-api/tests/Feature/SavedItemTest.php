@@ -2,14 +2,35 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\IngestSavedItem;
 use App\Models\SavedItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class SavedItemTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Process::fake(['*' => Process::result(output: $this->ytdlpJson())]);
+    }
+
+    private function ytdlpJson(array $overrides = []): string
+    {
+        return json_encode(array_merge([
+            'title' => 'Me at the zoo',
+            'uploader' => 'MIT OpenCourseWare',
+            'extractor_key' => 'Youtube',
+            'duration' => 19.4,
+            'thumbnail' => 'https://i.ytimg.com/vi/abc123/hqdefault.jpg',
+        ], $overrides));
+    }
 
     private function payload(array $overrides = []): array
     {
@@ -94,6 +115,75 @@ class SavedItemTest extends TestCase
             ->postJson('/api/saves', $this->payload(['source_type' => 'stolen', 'kind' => 'film', 'url' => 'javascript:alert(1)']))
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['source_type', 'kind', 'url']);
+    }
+
+    public function test_a_saved_link_is_read_and_becomes_ready(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', $this->payload())
+            ->assertCreated()
+            ->assertJsonPath('item.status', 'queued');
+
+        $this->assertDatabaseHas('saved_items', [
+            'user_id' => $user->id,
+            'status' => 'ready',
+            'platform' => 'YouTube',
+            'duration_seconds' => 19,
+        ]);
+        $this->assertNotNull(SavedItem::first()->fetched_at);
+    }
+
+    public function test_a_failed_read_is_reported_without_raw_tool_output(): void
+    {
+        Process::fake(['*' => Process::result(output: '', errorOutput: 'ERROR: Private video. Sign in to view', exitCode: 1)]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', $this->payload())
+            ->assertCreated();
+
+        $item = SavedItem::first();
+        $this->assertSame('failed', $item->status);
+        $this->assertSame('Could not read this link. It may be private, removed, or not supported yet.', $item->failure_reason);
+        $this->assertStringNotContainsString('Sign in', $item->failure_reason);
+    }
+
+    public function test_links_are_queued_and_posts_are_not(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', $this->payload())
+            ->assertJsonPath('item.status', 'queued');
+        Queue::assertPushed(IngestSavedItem::class, 1);
+        $this->assertDatabaseHas('saved_items', ['status' => 'queued']);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/saves', $this->payload([
+                'url' => 'https://www.skill-up.test/post/abc',
+                'kind' => 'post',
+                'source_type' => 'provided',
+                'post_id' => 'abc',
+            ]))
+            ->assertJsonPath('item.status', 'ready');
+        Queue::assertPushed(IngestSavedItem::class, 1);
+    }
+
+    public function test_private_and_loopback_addresses_are_refused_before_any_fetch(): void
+    {
+        $user = User::factory()->create();
+
+        foreach (['http://127.0.0.1:8001/api/user', 'http://localhost/admin', 'http://10.0.0.5/x'] as $url) {
+            $this->actingAs($user, 'sanctum')
+                ->postJson('/api/saves', $this->payload(['url' => $url]))
+                ->assertCreated();
+        }
+
+        Process::assertNothingRan();
+        $this->assertSame(3, SavedItem::where('status', 'failed')->count());
     }
 
     public function test_users_cannot_remove_each_others_items(): void

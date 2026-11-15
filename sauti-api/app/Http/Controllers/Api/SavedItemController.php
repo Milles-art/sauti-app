@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\IngestSavedItem;
 use App\Models\SavedItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -52,7 +53,18 @@ class SavedItemController extends Controller
             return response()->json(['item' => $this->shape($existing), 'duplicate' => true]);
         }
 
-        $item = SavedItem::create([...$validated, 'user_id' => $request->user()->id]);
+        // Posts from the feed already carry their content; only links are read.
+        $needsFetch = ($validated['post_id'] ?? null) === null && $validated['kind'] !== 'post';
+
+        $item = SavedItem::create([
+            ...$validated,
+            'user_id' => $request->user()->id,
+            'status' => $needsFetch ? 'queued' : 'ready',
+        ]);
+
+        if ($needsFetch) {
+            IngestSavedItem::dispatch($item);
+        }
 
         return response()->json(['item' => $this->shape($item), 'duplicate' => false], 201);
     }
@@ -83,6 +95,9 @@ class SavedItemController extends Controller
             'platform' => $item->platform,
             'kind' => $item->kind,
             'sourceType' => $item->source_type,
+            'status' => $item->status,
+            'failureReason' => $item->failure_reason,
+            'durationSeconds' => $item->duration_seconds,
             'collection' => $item->collection,
             'thumbnail' => $item->thumbnail,
             'excerpt' => $item->excerpt,

@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'ytdlp' => [
+        'binary' => env('YTDLP_BINARY', 'yt-dlp'),
+        'timeout' => (int) env('YTDLP_TIMEOUT', 60),
+    ],
+
 ];
