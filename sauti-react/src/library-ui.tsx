@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BadgeCheck,
   Bookmark,
   Cloud,
   Copy,
@@ -14,9 +15,12 @@ import {
   Loader2,
   Lock,
   Search,
+  Share2,
   Smartphone,
   Trash2,
+  UserRound,
   Video,
+  WifiOff,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -25,6 +29,9 @@ import { AuthContext, Link, PageHeading, ToastContext } from './ui';
 import {
   CLOUD_QUOTA_BYTES,
   LIBRARY_PREVIEW,
+  SOURCE_TYPE_HINT,
+  SOURCE_TYPE_SHORT,
+  SOURCE_TYPE_LABEL,
   cloudUsage,
   collectionsOf,
   devicePersisted,
@@ -38,8 +45,10 @@ import {
   saveLink,
   savePost,
   useLibrary,
+  whatsappHref,
   type SavedItem,
   type SavedKind,
+  type SavedSourceType,
 } from './library';
 
 const KIND_META: Record<SavedKind, { label: string; Icon: LucideIcon }> = {
@@ -67,7 +76,34 @@ function LocationBadge({ item }: { item: SavedItem }) {
     );
   return (
     <span className="badge-loc badge-link">
-      <Link2 size={12} /> Link only
+      <Link2 size={12} /> No file kept
+    </span>
+  );
+}
+
+const SOURCE_ICON: Record<SavedSourceType, LucideIcon> = {
+  captured: BadgeCheck,
+  provided: UserRound,
+  link: Link2,
+};
+
+/** Trust label: says where the material came from, on every item. */
+function SourceBadge({ item, verbose = false }: { item: SavedItem; verbose?: boolean }) {
+  const Icon = SOURCE_ICON[item.sourceType];
+  return (
+    <span
+      className={`badge-source badge-source-${item.sourceType}`}
+      title={SOURCE_TYPE_HINT[item.sourceType]}
+    >
+      <Icon size={11} /> {verbose ? SOURCE_TYPE_LABEL[item.sourceType] : SOURCE_TYPE_SHORT[item.sourceType]}
+    </span>
+  );
+}
+
+function OfflineBadge() {
+  return (
+    <span className="badge-loc badge-offline" title="Available without an internet connection">
+      <WifiOff size={12} /> Offline
     </span>
   );
 }
@@ -235,6 +271,9 @@ export function LibraryPage() {
                   <span className="lib-kind">
                     <meta.Icon size={12} /> {meta.label}
                   </span>
+                  <span className="lib-source-chip">
+                    <SourceBadge item={item} />
+                  </span>
                 </span>
                 <span className="lib-card-body">
                   <span className="lib-card-title">{item.title}</span>
@@ -242,6 +281,7 @@ export function LibraryPage() {
                   <span className="lib-card-source">{item.platform}</span>
                   <span className="lib-card-foot">
                     <LocationBadge item={item} />
+                    {item.location === 'device' && <OfflineBadge />}
                     {item.durationSeconds ? <span className="lib-dim">{formatDuration(item.durationSeconds)}</span> : null}
                     {item.sizeBytes ? <span className="lib-dim">{formatBytes(item.sizeBytes)}</span> : null}
                   </span>
@@ -320,7 +360,9 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
       </p>
 
       <div className="item-badges">
+        <SourceBadge item={item} verbose />
         <LocationBadge item={item} />
+        {item.location === 'device' && <OfflineBadge />}
         {item.collection && <span className="badge-loc badge-collection">{item.collection}</span>}
         {item.durationSeconds ? <span className="badge-loc">{formatDuration(item.durationSeconds)}</span> : null}
         {item.sizeBytes ? <span className="badge-loc">{formatBytes(item.sizeBytes)}</span> : null}
@@ -328,7 +370,8 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
 
       {item.location === 'device' && (
         <p className="item-note">
-          <Smartphone size={14} /> The video file lives on this device. Details, transcript, and credit stay in your library.
+          <Smartphone size={14} /> The video file lives on this device and plays without internet. Details, transcript, and credit stay in your
+          library.
         </p>
       )}
       {item.status === 'link_only' && item.reason && (
@@ -375,6 +418,12 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
           <dd>{item.creator}</dd>
         </div>
         <div>
+          <dt>Data source</dt>
+          <dd>
+            {SOURCE_TYPE_LABEL[item.sourceType]} — {SOURCE_TYPE_HINT[item.sourceType]}
+          </dd>
+        </div>
+        <div>
           <dt>Status</dt>
           <dd>{item.status === 'ready' ? 'Material saved' : item.status === 'link_only' ? 'Link saved (credit intact)' : 'Failed'}</dd>
         </div>
@@ -387,6 +436,15 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
         <button className="button ghost small" onClick={copy}>
           <Copy size={15} /> Copy link
         </button>
+        <a
+          className="button ghost small"
+          href={whatsappHref(item)}
+          target="_blank"
+          rel="noreferrer noopener"
+          onClick={() => notify('Opening WhatsApp with a credited link')}
+        >
+          <Share2 size={15} /> Share to WhatsApp
+        </a>
         <button
           className="button ghost small"
           aria-disabled
@@ -517,7 +575,9 @@ export function DownloaderPage() {
             <span className="lib-kind">
               {React.createElement(KIND_META[result.kind].Icon, { size: 12 })} {KIND_META[result.kind].label}
             </span>
+            <SourceBadge item={result} verbose />
             <LocationBadge item={result} />
+            {result.location === 'device' && <OfflineBadge />}
           </div>
           <h2>{result.title}</h2>
           <p className="item-meta">
@@ -538,6 +598,15 @@ export function DownloaderPage() {
             <Link className="button primary small" href="/library">
               <Library size={15} /> Open in library
             </Link>
+            <a
+              className="button ghost small"
+              href={whatsappHref(result)}
+              target="_blank"
+              rel="noreferrer noopener"
+              onClick={() => notify('Opening WhatsApp with a credited link')}
+            >
+              <Share2 size={15} /> Share to WhatsApp
+            </a>
             <button className="button ghost small" onClick={() => setResult(null)}>
               Fetch another
             </button>

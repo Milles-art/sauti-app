@@ -16,12 +16,39 @@ export type SavedKind = 'video' | 'audio' | 'text' | 'pdf' | 'image';
 export type SavedStatus = 'ready' | 'link_only' | 'failed';
 export type SavedLocation = 'device' | 'cloud' | 'link';
 
+/**
+ * Where the material came from. This is the trust label shown on every item:
+ * - captured: an automated capture produced the title/text/file
+ * - provided: the creator handed it over (for example a post on this platform)
+ * - link: the source blocked capture; only the credited link is kept
+ */
+export type SavedSourceType = 'captured' | 'provided' | 'link';
+
+export const SOURCE_TYPE_LABEL: Record<SavedSourceType, string> = {
+  captured: 'Captured automatically',
+  provided: 'Creator-provided',
+  link: 'Link only',
+};
+
+export const SOURCE_TYPE_SHORT: Record<SavedSourceType, string> = {
+  captured: 'Captured',
+  provided: 'Creator-provided',
+  link: 'Link only',
+};
+
+export const SOURCE_TYPE_HINT: Record<SavedSourceType, string> = {
+  captured: 'Read and stored by the library when the source allowed it.',
+  provided: 'Handed over by the creator, so the credit came with it.',
+  link: 'The source blocked capture. The link and its credit are kept; no file was taken.',
+};
+
 export type SavedItem = {
   id: string;
   url: string;
   kind: SavedKind;
   status: SavedStatus;
   location: SavedLocation;
+  sourceType: SavedSourceType;
   title: string;
   creator: string;
   platform: string;
@@ -50,6 +77,7 @@ const FIXTURES: SavedItem[] = [
     url: 'https://www.youtube.com/watch?v=ZA-tUyM_y7s',
     kind: 'video',
     status: 'ready',
+    sourceType: 'captured',
     location: 'device',
     title: 'Lecture 1: Algorithms and Computation',
     creator: 'MIT OpenCourseWare',
@@ -70,6 +98,7 @@ const FIXTURES: SavedItem[] = [
     url: 'https://ocw.mit.edu/courses/6-006-problem-set-3.pdf',
     kind: 'pdf',
     status: 'ready',
+    sourceType: 'captured',
     location: 'cloud',
     title: 'Problem Set 3 — Hashing and Trees',
     creator: 'MIT OpenCourseWare',
@@ -89,6 +118,7 @@ const FIXTURES: SavedItem[] = [
     url: 'https://example-podcast.fm/episodes/42-how-memory-works',
     kind: 'audio',
     status: 'ready',
+    sourceType: 'captured',
     location: 'cloud',
     title: 'Episode 42 — How memory actually works',
     creator: 'The Learning Lab',
@@ -109,6 +139,7 @@ const FIXTURES: SavedItem[] = [
     url: 'https://notes.example.dev/spaced-repetition-practical-guide',
     kind: 'text',
     status: 'ready',
+    sourceType: 'captured',
     location: 'cloud',
     title: 'Spaced repetition: a practical guide',
     creator: 'Andy Matuschak',
@@ -128,6 +159,7 @@ const FIXTURES: SavedItem[] = [
     url: 'https://www.instagram.com/p/cell-structure-infographic',
     kind: 'image',
     status: 'ready',
+    sourceType: 'captured',
     location: 'cloud',
     title: 'Cell structure — annotated infographic',
     creator: 'Amoeba Sisters',
@@ -147,6 +179,7 @@ const FIXTURES: SavedItem[] = [
     url: 'https://www.khanacademy.org/math/calculus-1/limits/introduction/v/introduction-to-limits',
     kind: 'video',
     status: 'ready',
+    sourceType: 'captured',
     location: 'device',
     title: 'Introduction to limits',
     creator: 'Khan Academy',
@@ -166,6 +199,7 @@ const FIXTURES: SavedItem[] = [
     url: 'https://x.com/someone/status/12-papers-every-cs-student-should-read',
     kind: 'text',
     status: 'link_only',
+    sourceType: 'link',
     location: 'link',
     title: 'Thread: 12 papers every CS student should read',
     creator: 'Unknown creator',
@@ -185,6 +219,7 @@ const FIXTURES: SavedItem[] = [
     url: 'https://www.tiktok.com/@statsdaily/video/7300000000000000000',
     kind: 'video',
     status: 'ready',
+    sourceType: 'captured',
     location: 'device',
     title: "Bayes' theorem in 60 seconds",
     creator: '@statsdaily',
@@ -206,12 +241,20 @@ const FIXTURES: SavedItem[] = [
 let snapshot: SavedItem[] | null = null;
 const listeners = new Set<() => void>();
 
+/** Old saved items predate the trust label; derive it from what we already know. */
+function deriveSourceType(item: Pick<SavedItem, 'status' | 'location' | 'platform'>): SavedSourceType {
+  if (item.status === 'link_only' || item.location === 'link') return 'link';
+  return item.platform === 'Social App' ? 'provided' : 'captured';
+}
+
 function hydrate(): SavedItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed as SavedItem[];
+      if (Array.isArray(parsed)) {
+        return (parsed as SavedItem[]).map((item) => ({ ...item, sourceType: item.sourceType ?? deriveSourceType(item) }));
+      }
     }
   } catch {
     /* corrupt or unavailable storage falls back to fixtures */
@@ -310,6 +353,18 @@ export const formatDuration = (seconds: number | null): string => {
 export const cloudUsage = (items: SavedItem[]): number =>
   items.filter((item) => item.location === 'cloud').reduce((total, item) => total + (item.sizeBytes ?? 0), 0);
 
+/**
+ * The v1 sharing rule: title, creator, platform and source link — never the
+ * file. A share is always a credited pointer back to the original.
+ */
+export function shareText(item: SavedItem): string {
+  return [item.title, `${item.creator} · ${item.platform}`, item.url, '', 'Shared with credit — the source link travels with it.'].join('\n');
+}
+
+export function whatsappHref(item: SavedItem): string {
+  return `https://wa.me/?text=${encodeURIComponent(shareText(item))}`;
+}
+
 export const collectionsOf = (items: SavedItem[]): string[] =>
   Array.from(new Set(items.map((item) => item.collection).filter((value): value is string => !!value))).sort();
 
@@ -351,17 +406,22 @@ const slugTitle = (url: URL): string => {
 function titleFor(url: URL, plan: Plan): string {
   const host = url.hostname.replace(/^www\./, '').toLowerCase();
   const slug = slugTitle(url);
-  const weak = !slug || /^(watch|video|videos|reel|reels|p|status|index|home|post)$/i.test(slug);
+  const segments = url.pathname.split('/').filter(Boolean);
+  // Slugs like "watch", "p" or a bare numeric status ID say nothing about the content.
+  const weak = !slug || /^(watch|video|videos|reel|reels|p|status|index|home|post)$/i.test(slug) || /^\d+$/.test(slug);
   if (host.endsWith('youtube.com') || host === 'youtu.be') {
-    const id = url.searchParams.get('v') ?? url.pathname.split('/').filter(Boolean).pop() ?? '';
+    const id = url.searchParams.get('v') ?? segments.pop() ?? '';
     return weak ? `YouTube video${id ? ` · ${id.slice(0, 11)}` : ''}` : slug;
   }
   if (host.endsWith('tiktok.com')) {
-    const user = url.pathname.split('/').filter(Boolean)[0] ?? '';
+    const user = segments[0] ?? '';
     return weak ? `TikTok video${user ? ` · ${user}` : ''}` : slug;
   }
   if (host.endsWith('instagram.com')) return weak ? 'Instagram post' : slug;
-  if (host === 'x.com' || host.endsWith('twitter.com')) return weak ? 'Post on X' : slug;
+  if (host === 'x.com' || host.endsWith('twitter.com')) {
+    const handle = segments.find((part) => !/^(i|web|status|statuses)$/i.test(part) && !/^\d+$/.test(part)) ?? '';
+    return weak ? `Post on X${handle ? ` · @${handle}` : ''}` : slug;
+  }
   return weak ? `${plan.kind === 'pdf' ? 'PDF' : plan.kind === 'image' ? 'Image' : 'Page'} saved from ${host}` : slug;
 }
 
@@ -394,6 +454,7 @@ function buildItem(href: string, host: string, plan: Plan): SavedItem {
     url: href,
     kind,
     status: plan.status,
+    sourceType: plan.status === 'ready' ? 'captured' : 'link',
     location: !ready ? 'link' : kind === 'video' ? 'device' : 'cloud',
     title: titleFor(new URL(href), plan),
     creator: ready ? `Creator on ${plan.platform}` : 'Unknown creator',
@@ -453,6 +514,7 @@ export function savePost(post: Post): { item: SavedItem; duplicate: boolean } {
     url,
     kind: post.kind,
     status: 'ready',
+    sourceType: 'provided',
     location: 'cloud',
     title: post.title?.trim() || post.body.trim().slice(0, 90) || `Post by ${post.author.name}`,
     creator: post.author.name,
