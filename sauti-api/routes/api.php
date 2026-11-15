@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\FollowController;
 use App\Http\Controllers\Api\LikeController;
 use App\Http\Controllers\Api\PostController;
+use App\Http\Controllers\Api\SavedItemController;
 use App\Http\Controllers\Api\TrendingController;
 use App\Http\Controllers\Api\UploadController;
 use Illuminate\Support\Facades\Route;
@@ -35,3 +36,7 @@ Route::get('/posts/{post}/comments', [CommentController::class, 'index']);
 Route::post('/posts/{post}/comments', [CommentController::class, 'store'])
     ->middleware(['auth:sanctum', 'throttle:30,1']);
 Route::delete('/comments/{comment}', [CommentController::class, 'destroy'])->middleware('auth:sanctum');
+
+Route::get('/saves', [SavedItemController::class, 'index'])->middleware('auth:sanctum');
+Route::post('/saves', [SavedItemController::class, 'store'])->middleware(['auth:sanctum', 'throttle:60,1']);
+Route::delete('/saves/{savedItem}', [SavedItemController::class, 'destroy'])->middleware('auth:sanctum');
