@@ -5,7 +5,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/millen/Documents/Default Project/sauti-recovered/sauti-api
-ExecStart=/usr/bin/php artisan queue:work database --tries=2 --sleep=2 --timeout=120 --max-time=3600
+ExecStart=/usr/bin/php artisan queue:work database --tries=2 --sleep=2 --timeout=3900 --max-time=3600
 Restart=always
 RestartSec=5
 

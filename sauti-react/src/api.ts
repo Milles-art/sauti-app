@@ -56,6 +56,7 @@ export type SaveRecord = {
   status: SaveStatus;
   failureReason: string | null;
   durationSeconds: number | null;
+  sizeBytes: number | null;
   collection: string | null;
   thumbnail: string | null;
   excerpt: string | null;

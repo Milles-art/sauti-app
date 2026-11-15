@@ -30,6 +30,8 @@ class SavedItem extends Model
         'excerpt',
         'note',
         'post_id',
+        'media_object_id',
+        'size_bytes',
     ];
 
     protected function casts(): array
@@ -42,5 +44,11 @@ class SavedItem extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** @return BelongsTo<MediaObject, $this> */
+    public function mediaObject(): BelongsTo
+    {
+        return $this->belongsTo(MediaObject::class);
     }
 }

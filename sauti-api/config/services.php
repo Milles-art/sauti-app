@@ -38,6 +38,21 @@ return [
     'ytdlp' => [
         'binary' => env('YTDLP_BINARY', 'yt-dlp'),
         'timeout' => (int) env('YTDLP_TIMEOUT', 60),
+        // Best video up to 1080p; merged with the best audio. ffmpeg normalises it afterwards.
+        'format' => env('YTDLP_FORMAT', 'bv*[height<=1080]+ba/b[height<=1080]/b'),
+        'download_timeout' => (int) env('YTDLP_DOWNLOAD_TIMEOUT', 1800),
+    ],
+
+    'ffmpeg' => [
+        'binary' => env('FFMPEG_BINARY', 'ffmpeg'),
+        'timeout' => (int) env('FFMPEG_TIMEOUT', 1800),
+    ],
+
+    'media' => [
+        // Largest source download and largest normalised file we will keep.
+        'max_bytes' => (int) env('MEDIA_MAX_BYTES', 2 * 1024 ** 3),
+        // Staged files are kept this long while waiting for the device (A8).
+        'staged_hours' => (int) env('MEDIA_STAGED_HOURS', 24),
     ],
 
 ];

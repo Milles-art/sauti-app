@@ -357,7 +357,7 @@ function fromServer(record: SaveRecord): SavedItem {
     creator: record.creator ?? 'Unknown creator',
     platform: record.platform ?? 'Web',
     durationSeconds: record.durationSeconds,
-    sizeBytes: null,
+    sizeBytes: record.sizeBytes,
     thumbnail: record.thumbnail,
     excerpt: record.excerpt,
     transcript: null,

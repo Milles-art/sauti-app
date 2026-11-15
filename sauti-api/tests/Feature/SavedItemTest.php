@@ -12,17 +12,21 @@ use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Tests\Concerns\FakesMediaTools;
 use Tests\TestCase;
 
 class SavedItemTest extends TestCase
 {
+    use FakesMediaTools;
     use RefreshDatabase;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        Process::fake(['*' => Process::result(output: $this->ytdlpJson())]);
+        Storage::fake('local');
+        $this->fakeMediaTools($this->ytdlpJson());
         $this->fakeHttp([]);
     }
 

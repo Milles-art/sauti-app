@@ -155,6 +155,7 @@ class SavedItemController extends Controller
             'status' => $item->status,
             'failureReason' => $item->failure_reason,
             'durationSeconds' => $item->duration_seconds,
+            'sizeBytes' => $item->size_bytes,
             'collection' => $item->collection,
             'thumbnail' => $item->thumbnail,
             'excerpt' => $item->excerpt,
