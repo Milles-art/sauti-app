@@ -46,6 +46,32 @@ The center of the app. Every saved item in one place: type, topic, collection, s
 ### 3. Share — the social layer
 Communities and posting exist to move good material between people. You can publish a saved item, or a curated collection, into a community. The source travels with it. Discussion happens around the material, not instead of it.
 
+## Relationship to the app that already exists
+
+The current frontend **stays**. The library is added alongside it, not swapped in for it.
+
+**Kept as-is (no removal):**
+
+- Home feed, Explore with category/keyword search, trending, creator profiles, post detail
+- Auth pages (register/login/logout), likes, follows, comments, share dialogs
+- The publish composer (text/image/audio/video + uploads)
+- Light/dark themes, mobile navigation, loading/empty/error/retry states
+- Placeholder screens (Communities, Notifications, Settings) remain until their own phase
+
+**Added:**
+
+- **Library** as a first-class destination, with collections, type/topic filters and search
+- **Downloader** turned from a placeholder into the real ingestion screen
+- "Save to library" on any post or link, and "Publish from library" in the other direction
+
+**Priority changes, not deletions:**
+
+- Navigation puts **Library** first; Home remains the social feed, one tap away.
+- The feed becomes the distribution surface for saved material — a post can be a credited share of a library item.
+- The Sauti → **Social App** rename is a copy change, not a redesign.
+
+Nothing that works today gets deleted to make room for the library.
+
 ## What can be saved
 
 | Type | Examples | How it is captured |
