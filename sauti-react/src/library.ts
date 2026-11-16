@@ -360,7 +360,7 @@ function fromServer(record: SaveRecord): SavedItem {
     sizeBytes: record.sizeBytes,
     thumbnail: record.thumbnail,
     excerpt: record.excerpt,
-    transcript: null,
+    transcript: record.transcript,
     reason: record.failureReason,
     collection: record.collection,
     tags: [],

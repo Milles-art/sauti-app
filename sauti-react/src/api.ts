@@ -60,6 +60,8 @@ export type SaveRecord = {
   collection: string | null;
   thumbnail: string | null;
   excerpt: string | null;
+  transcript: string | null;
+  transcriptLanguage: string | null;
   note: string | null;
   postId: string | null;
   savedAt: string | null;

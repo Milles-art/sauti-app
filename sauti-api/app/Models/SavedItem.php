@@ -32,6 +32,8 @@ class SavedItem extends Model
         'post_id',
         'media_object_id',
         'size_bytes',
+        'transcript',
+        'transcript_language',
     ];
 
     protected function casts(): array

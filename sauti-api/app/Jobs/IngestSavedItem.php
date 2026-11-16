@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\SavedItem;
 use App\Services\MediaFetchException;
 use App\Services\MediaMetadata;
+use App\Services\SubtitleTranscripts;
 use App\Services\VideoCapture;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -27,7 +28,7 @@ class IngestSavedItem implements ShouldQueue
     {
     }
 
-    public function handle(MediaMetadata $metadata, VideoCapture $video): void
+    public function handle(MediaMetadata $metadata, VideoCapture $video, SubtitleTranscripts $transcripts): void
     {
         $item = $this->savedItem->fresh();
         if ($item === null || $item->status === 'ready') {
@@ -64,6 +65,13 @@ class IngestSavedItem implements ShouldQueue
             }
         }
 
+        // Captions are optional: a video without them is still saved. A failed
+        // caption request is retried later rather than lost.
+        $transcript = $captured !== null ? $transcripts->fetch($item->url) : ['status' => 'none'];
+        if ($transcript['status'] === 'error') {
+            FetchTranscript::dispatch($item->id, 1)->delay(now()->addMinutes(15));
+        }
+
         // Provenance comes from the source, not from what the user typed.
         $item->update([
             'status' => 'ready',
@@ -73,6 +81,8 @@ class IngestSavedItem implements ShouldQueue
             'duration_seconds' => $details['duration_seconds'],
             'media_object_id' => $captured?->id,
             'size_bytes' => $captured?->bytes,
+            'transcript' => $transcript['text'] ?? null,
+            'transcript_language' => $transcript['language'] ?? null,
             'fetched_at' => now(),
         ]);
     }

@@ -159,6 +159,8 @@ class SavedItemController extends Controller
             'collection' => $item->collection,
             'thumbnail' => $item->thumbnail,
             'excerpt' => $item->excerpt,
+            'transcript' => $item->transcript,
+            'transcriptLanguage' => $item->transcript_language,
             'note' => $item->note,
             'postId' => $item->post_id,
             'savedAt' => $item->created_at?->toIso8601String(),
