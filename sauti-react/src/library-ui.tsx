@@ -53,6 +53,7 @@ import {
   saveLink,
   savePost,
   useLibrary,
+  useServerSearch,
   whatsappHref,
   type SavedItem,
   type SavedKind,
@@ -270,6 +271,7 @@ export function LibraryPage() {
   const [device, setDevice] = useState<{ usage: number; quota: number } | null>(null);
   const [serverUsage, setServerUsage] = useState<number | null>(null);
   const { user } = useContext(AuthContext);
+  const serverResults = useServerSearch(query);
 
   useEffect(() => {
     let alive = true;
@@ -297,13 +299,13 @@ export function LibraryPage() {
   const deviceItems = items.filter((item) => item.location === 'device');
   const deviceBytes = deviceItems.reduce((total, item) => total + (item.sizeBytes ?? 0), 0);
 
-  const filtered = useMemo(
-    () =>
-      items.filter(
-        (item) => (kind === 'all' || item.kind === kind) && (collection === 'all' || item.collection === collection) && matches(item, query),
-      ),
-    [items, kind, collection, query],
-  );
+  const filtered = useMemo(() => {
+    // Signed in: FTS results arrive from the server (searches inside transcripts
+    // and PDF text). Signed out: filter locally. The type/collection chips
+    // still narrow the result set in both cases.
+    const source = serverResults ?? items.filter((item) => matches(item, query));
+    return source.filter((item) => (kind === 'all' || item.kind === kind) && (collection === 'all' || item.collection === collection));
+  }, [items, kind, collection, query, serverResults]);
 
   return (
     <>
@@ -374,7 +376,7 @@ export function LibraryPage() {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search titles, creators, tags, and transcripts"
+            placeholder="Search titles, creators, transcripts, and PDF text"
             aria-label="Search your library"
           />
           {query && (

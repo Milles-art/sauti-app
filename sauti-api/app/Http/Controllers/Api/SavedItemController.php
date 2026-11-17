@@ -7,6 +7,7 @@ use App\Jobs\IngestSavedItem;
 use App\Models\Collection;
 use App\Models\Post;
 use App\Models\SavedItem;
+use App\Services\LibrarySearch;
 use App\Services\QuotaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -147,6 +148,61 @@ class SavedItemController extends Controller
         ]);
 
         return $collection->id;
+    }
+
+    /**
+     * Full-text search across titles, creators, article/PDF text and
+     * transcripts. Returns ranked items with a matching snippet.
+     */
+    public function search(Request $request, LibrarySearch $search): JsonResponse
+    {
+        $validated = $request->validate([
+            'q' => ['required', 'string', 'max:'.LibrarySearch::MAX_QUERY],
+        ]);
+
+        $hits = $search->search($request->user()->id, $validated['q']);
+        if ($hits === []) {
+            return response()->json(['items' => [], 'query' => $validated['q']]);
+        }
+
+        $items = SavedItem::whereIn('id', array_keys($hits))
+            ->where('user_id', $request->user()->id)
+            ->get()
+            ->sortByDesc(fn (SavedItem $item) => $hits[$item->id] ?? 0)
+            ->values()
+            ->map(fn (SavedItem $item) => [
+                ...$this->shape($item),
+                'snippet' => $this->snippet($item, $validated['q']),
+            ]);
+
+        return response()->json(['items' => $items->values(), 'query' => $validated['q']]);
+    }
+
+    /** A short excerpt around the first matching word, for result context. */
+    private function snippet(SavedItem $item, string $query): ?string
+    {
+        $text = implode(' ', array_filter([$item->title, $item->excerpt, $item->body_text, $item->transcript]));
+        if ($text === '') {
+            return null;
+        }
+
+        $words = preg_split('/[\s]+/u', mb_strtolower($query)) ?: [];
+        $needle = null;
+        foreach ($words as $word) {
+            if (mb_strlen($word) >= 3 && mb_stripos($text, $word) !== false) {
+                $needle = $word;
+                break;
+            }
+        }
+        if ($needle === null) {
+            return null;
+        }
+
+        $position = mb_stripos($text, $needle);
+        $start = max(0, $position - 60);
+        $excerpt = mb_substr($text, $start, 180);
+
+        return ($start > 0 ? '…' : '').trim($excerpt).(mb_strlen($text) > $start + 180 ? '…' : '');
     }
 
     /**

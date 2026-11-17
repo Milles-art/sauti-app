@@ -41,6 +41,7 @@ Route::delete('/comments/{comment}', [CommentController::class, 'destroy'])->mid
 
 Route::get('/saves', [SavedItemController::class, 'index'])->middleware('auth:sanctum');
 Route::get('/saves/usage', [SavedItemController::class, 'usage'])->middleware('auth:sanctum');
+Route::get('/saves/search', [SavedItemController::class, 'search'])->middleware('auth:sanctum');
 Route::post('/saves', [SavedItemController::class, 'store'])->middleware(['auth:sanctum', 'throttle:60,1']);
 Route::delete('/saves/{savedItem}', [SavedItemController::class, 'destroy'])->middleware(['auth:sanctum', 'throttle:60,1']);
 Route::put('/saves/{savedItem}', [SavedItemController::class, 'update'])->middleware(['auth:sanctum', 'throttle:60,1']);

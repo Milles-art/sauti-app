@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api, downloadSaveMedia, tokenStore, type CollectionRecord, type NewSave, type Post, type SaveRecord } from './api';
 
 /*
@@ -955,4 +955,36 @@ export async function moveToCollection(item: SavedItem, collectionId: number | n
 /** Reset collection state when the account changes. */
 export function resetCollections() {
   collectionSnapshot = null;
+}
+
+/* ------------------------------- search ---------------------------------- */
+
+/**
+ * Server-side full-text search for signed-in users. Debounced; keeps the last
+ * result while a new query is in flight. Returns null when signed out so the
+ * caller can fall back to local filtering.
+ */
+export function useServerSearch(query: string): SavedItem[] | null {
+  const [result, setResult] = useState<SavedItem[] | null>(null);
+
+  useEffect(() => {
+    if (accountUserId === null || query.trim() === '') {
+      setResult(null);
+      return;
+    }
+
+    let alive = true;
+    const handle = setTimeout(() => {
+      api.savesSearch(query)
+        .then(({ items }) => alive && setResult(items.map(fromServer)))
+        .catch(() => alive && setResult(null));
+    }, 250);
+
+    return () => {
+      alive = false;
+      clearTimeout(handle);
+    };
+  }, [query]);
+
+  return accountUserId === null ? null : result;
 }

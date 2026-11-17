@@ -237,6 +237,7 @@ export const api = {
   createPost: (input: NewPost) => request<Post>('/posts', { method: 'POST', body: JSON.stringify(input) }),
   saves: () => request<{ items: SaveRecord[] }>('/saves'),
   saveUsage: () => request<{ used: number; limit: number; remaining: number }>('/saves/usage'),
+  savesSearch: (q: string) => request<{ items: SaveRecord[]; query: string }>(`/saves/search?q=${encodeURIComponent(q)}`),
   collections: () => request<{ collections: CollectionRecord[] }>('/collections'),
   createCollection: (name: string) => request<{ collection: CollectionRecord }>('/collections', { method: 'POST', body: JSON.stringify({ name }) }),
   renameCollection: (id: number, name: string) => request<{ collection: CollectionRecord }>(`/collections/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }),
