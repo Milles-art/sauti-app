@@ -24,30 +24,30 @@ Route::get('/authors/{author}/posts', [AuthorController::class, 'posts']);
 Route::get('/categories', [CategoryController::class, 'index']);
 Route::get('/trending', [TrendingController::class, 'index']);
 
-Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:6,1');
-Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1');
-Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:5,1');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/logout', [AuthController::class, 'logout'])->middleware(['auth:sanctum', 'throttle:10,1']);
 Route::get('/user', [AuthController::class, 'user'])->middleware('auth:sanctum');
 
-Route::post('/posts/{post}/like', [LikeController::class, 'store'])->middleware('auth:sanctum');
-Route::delete('/posts/{post}/like', [LikeController::class, 'destroy'])->middleware('auth:sanctum');
-Route::post('/authors/{author}/follow', [FollowController::class, 'store'])->middleware('auth:sanctum');
-Route::delete('/authors/{author}/follow', [FollowController::class, 'destroy'])->middleware('auth:sanctum');
+Route::post('/posts/{post}/like', [LikeController::class, 'store'])->middleware(['auth:sanctum', 'throttle:60,1']);
+Route::delete('/posts/{post}/like', [LikeController::class, 'destroy'])->middleware(['auth:sanctum', 'throttle:60,1']);
+Route::post('/authors/{author}/follow', [FollowController::class, 'store'])->middleware(['auth:sanctum', 'throttle:30,1']);
+Route::delete('/authors/{author}/follow', [FollowController::class, 'destroy'])->middleware(['auth:sanctum', 'throttle:30,1']);
 
 Route::get('/posts/{post}/comments', [CommentController::class, 'index']);
 Route::post('/posts/{post}/comments', [CommentController::class, 'store'])
     ->middleware(['auth:sanctum', 'throttle:30,1']);
-Route::delete('/comments/{comment}', [CommentController::class, 'destroy'])->middleware('auth:sanctum');
+Route::delete('/comments/{comment}', [CommentController::class, 'destroy'])->middleware(['auth:sanctum', 'throttle:30,1']);
 
 Route::get('/saves', [SavedItemController::class, 'index'])->middleware('auth:sanctum');
 Route::get('/saves/usage', [SavedItemController::class, 'usage'])->middleware('auth:sanctum');
 Route::post('/saves', [SavedItemController::class, 'store'])->middleware(['auth:sanctum', 'throttle:60,1']);
-Route::delete('/saves/{savedItem}', [SavedItemController::class, 'destroy'])->middleware('auth:sanctum');
-Route::put('/saves/{savedItem}', [SavedItemController::class, 'update'])->middleware('auth:sanctum');
+Route::delete('/saves/{savedItem}', [SavedItemController::class, 'destroy'])->middleware(['auth:sanctum', 'throttle:60,1']);
+Route::put('/saves/{savedItem}', [SavedItemController::class, 'update'])->middleware(['auth:sanctum', 'throttle:60,1']);
 
 Route::get('/collections', [CollectionController::class, 'index'])->middleware('auth:sanctum');
-Route::post('/collections', [CollectionController::class, 'store'])->middleware('auth:sanctum');
-Route::put('/collections/{collection}', [CollectionController::class, 'update'])->middleware('auth:sanctum');
-Route::delete('/collections/{collection}', [CollectionController::class, 'destroy'])->middleware('auth:sanctum');
+Route::post('/collections', [CollectionController::class, 'store'])->middleware(['auth:sanctum', 'throttle:30,1']);
+Route::put('/collections/{collection}', [CollectionController::class, 'update'])->middleware(['auth:sanctum', 'throttle:30,1']);
+Route::delete('/collections/{collection}', [CollectionController::class, 'destroy'])->middleware(['auth:sanctum', 'throttle:30,1']);
 Route::get('/saves/{savedItem}/media', [MediaDeliveryController::class, 'download'])->middleware('auth:sanctum');
-Route::post('/saves/{savedItem}/media/received', [MediaDeliveryController::class, 'received'])->middleware('auth:sanctum');
+Route::post('/saves/{savedItem}/media/received', [MediaDeliveryController::class, 'received'])->middleware(['auth:sanctum', 'throttle:60,1']);

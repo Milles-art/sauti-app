@@ -35,20 +35,28 @@ class SubtitleTranscripts
         File::makeDirectory($workDir, 0755, true);
 
         try {
-            $result = Process::timeout((int) config('services.ytdlp.timeout', 60) * 2)->run([
-                config('services.ytdlp.binary', 'yt-dlp'),
-                '--ignore-config',
-                '--no-warnings',
-                '--no-playlist',
-                '--skip-download',
-                '--write-subs',
-                '--write-auto-subs',
-                '--sub-langs', implode(',', self::LANGUAGES),
-                '--sub-format', 'vtt',
-                '-o', $workDir.'/sub.%(ext)s',
-                '--',
-                UrlGuard::resolveFinal($url),
-            ]);
+            $result = EgressProxy::run(function (string $proxy) use ($url, $workDir) {
+                $args = [
+                    config('services.ytdlp.binary', 'yt-dlp'),
+                    '--ignore-config',
+                    '--no-warnings',
+                    '--no-playlist',
+                    '--skip-download',
+                    '--write-subs',
+                    '--write-auto-subs',
+                    '--sub-langs', implode(',', self::LANGUAGES),
+                    '--sub-format', 'vtt',
+                    '-o', $workDir.'/sub.%(ext)s',
+                ];
+                if ($proxy) {
+                    $args[] = '--proxy';
+                    $args[] = $proxy;
+                }
+                $args[] = '--';
+                $args[] = UrlGuard::resolveFinal($url, $proxy);
+
+                return Process::timeout((int) config('services.ytdlp.timeout', 60) * 2)->run($args);
+            });
 
             // yt-dlp can exit non-zero when one of several requested tracks is
             // rate-limited while another was written, so judge by the files first.

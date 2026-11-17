@@ -188,6 +188,19 @@ class WebCaptureTest extends TestCase
         $this->assertSame(1, MediaObject::count());
     }
 
+    public function test_an_oversized_file_is_rejected_without_a_content_length(): void
+    {
+        config(['services.media.max_bytes' => 5 * 1024 ** 1024]);
+        $big = str_repeat('x', WebCapture::MAX_PAGE_BYTES + 1024); // just over the article cap
+        $url = 'https://big.example.test/page';
+        $this->serve($url, Http::response($big, 200, ['Content-Type' => 'text/html']));
+
+        $item = $this->save($url, 'article');
+
+        $this->assertSame('failed', $item->status);
+        $this->assertStringContainsString('too large', (string) $item->failure_reason);
+    }
+
     public function test_an_unsupported_file_type_is_refused(): void
     {
         $url = 'https://files.example.test/archive';

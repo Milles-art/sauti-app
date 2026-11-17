@@ -25,9 +25,7 @@ class IngestSavedItem implements ShouldQueue
     /** A download and conversion can take a long time. */
     public int $timeout = 3600;
 
-    public function __construct(public SavedItem $savedItem)
-    {
-    }
+    public function __construct(public SavedItem $savedItem) {}
 
     public function handle(MediaMetadata $metadata, VideoCapture $video, SubtitleTranscripts $transcripts, WebCapture $web): void
     {

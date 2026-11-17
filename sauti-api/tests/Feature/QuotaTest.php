@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\MediaObject;
 use App\Models\SavedItem;
 use App\Models\User;
 use App\Services\QuotaService;
@@ -80,7 +81,7 @@ class QuotaTest extends TestCase
         $user = User::factory()->create();
 
         // Fill the user's quota with an object that is larger than a new image.
-        $big = \App\Models\MediaObject::create([
+        $big = MediaObject::create([
             'sha256' => str_repeat('a', 64),
             'path' => 'cloud/big.pdf',
             'bytes' => QuotaService::LIMIT_BYTES,
@@ -135,7 +136,7 @@ class QuotaTest extends TestCase
 
         $this->actingAs($first, 'sanctum')->getJson('/api/saves/usage')->assertJsonPath('used', strlen(base64_decode(self::PNG)));
         $this->actingAs($second, 'sanctum')->getJson('/api/saves/usage')->assertJsonPath('used', strlen(base64_decode(self::PNG)));
-        $this->assertSame(1, \App\Models\MediaObject::count());
+        $this->assertSame(1, MediaObject::count());
     }
 
     public function test_removing_an_item_frees_its_quota(): void

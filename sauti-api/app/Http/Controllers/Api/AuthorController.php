@@ -9,6 +9,7 @@ use App\Models\Like;
 use App\Models\Post;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class AuthorController extends Controller
 {
@@ -52,8 +53,8 @@ class AuthorController extends Controller
     /**
      * Add a `following` flag per author for the authenticated requester.
      *
-     * @param  \Illuminate\Support\Collection<int, Author>  $authors
-     * @return \Illuminate\Support\Collection<int, Author>
+     * @param  Collection<int, Author>  $authors
+     * @return Collection<int, Author>
      */
     private function withFollowing(Request $request, $authors)
     {
@@ -75,8 +76,8 @@ class AuthorController extends Controller
     /**
      * The post ids the requester has liked. Empty when signed out.
      *
-     * @param  \Illuminate\Support\Collection<int, string>  $postIds
-     * @return \Illuminate\Support\Collection<int, string>
+     * @param  Collection<int, string>  $postIds
+     * @return Collection<int, string>
      */
     private function likedPostIds(Request $request, $postIds)
     {

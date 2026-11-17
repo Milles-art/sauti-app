@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\Http;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
 
 /**
  * Keeps server-side fetches away from internal networks. Only http(s) URLs
@@ -19,7 +19,7 @@ class UrlGuard
      *
      * @throws MediaFetchException
      */
-    public static function resolveFinal(string $url): string
+    public static function resolveFinal(string $url, ?string $proxy = null): string
     {
         $current = $url;
 
@@ -27,10 +27,13 @@ class UrlGuard
             self::assertPublicHttp($current);
 
             try {
-                $response = Http::timeout(10)
+                $request = Http::timeout(10)
                     ->withOptions(['allow_redirects' => false])
-                    ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Madini/1.0)'])
-                    ->head($current);
+                    ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Madini/1.0)']);
+                if ($proxy) {
+                    $request = $request->withOptions(['proxy' => $proxy]);
+                }
+                $response = $request->head($current);
             } catch (ConnectionException) {
                 // Some sites refuse HEAD or stall; the downloader will report the failure.
                 return $current;

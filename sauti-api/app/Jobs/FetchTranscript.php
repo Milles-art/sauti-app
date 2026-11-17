@@ -25,9 +25,7 @@ class FetchTranscript implements ShouldQueue
 
     public int $timeout = 600;
 
-    public function __construct(public int $savedItemId, public int $attempt = 1)
-    {
-    }
+    public function __construct(public int $savedItemId, public int $attempt = 1) {}
 
     public function handle(SubtitleTranscripts $transcripts): void
     {

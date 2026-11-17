@@ -27,7 +27,7 @@ trait FakesMediaTools
 
     /**
      * @param  array{download?: ProcessResult, ffmpeg?: ProcessResult, subtitleFailure?: ProcessResult, subtitles?: string|null}  $overrides
-     *                                                                                                                                  'subtitles' => null means the source has no captions; a string is the VTT content.
+     *                                                                                                                                        'subtitles' => null means the source has no captions; a string is the VTT content.
      */
     protected function fakeMediaTools(string $metadataJson, array $overrides = []): void
     {

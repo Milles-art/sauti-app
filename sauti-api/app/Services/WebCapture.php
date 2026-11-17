@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\MediaObject;
 use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
@@ -45,9 +46,7 @@ class WebCapture
 
     private ?int $userId = null;
 
-    public function __construct(private QuotaService $quota)
-    {
-    }
+    public function __construct(private QuotaService $quota) {}
 
     /**
      * @return array{
@@ -68,40 +67,48 @@ class WebCapture
     {
         $this->quotaExceeded = false;
         $this->userId = $userId;
-        $final = UrlGuard::resolveFinal($url);
-        $host = $this->host($final);
 
-        $workDir = Storage::disk('local')->path(self::WORK_DIR.'/'.Str::uuid());
-        File::makeDirectory($workDir, 0755, true);
+        return EgressProxy::run(function (string $proxy) use ($url): array {
+            $final = UrlGuard::resolveFinal($url, $proxy);
+            $host = $this->host($final);
 
-        try {
-            $downloaded = $workDir.'/download';
-            $response = $this->download($final, $downloaded);
+            $workDir = Storage::disk('local')->path(self::WORK_DIR.'/'.Str::uuid());
+            File::makeDirectory($workDir, 0755, true);
 
-            $type = $this->typeOf($response->header('Content-Type'), $downloaded);
-            $bytes = (int) filesize($downloaded);
+            try {
+                $downloaded = $workDir.'/download';
+                $response = $this->download($final, $downloaded, $proxy);
 
-            $result = match ($type) {
-                'pdf' => $this->pdf($final, $host, $downloaded, $bytes),
-                'image' => $this->image($final, $host, $downloaded, $bytes, $response->header('Content-Type')),
-                default => $this->article($final, $host, $downloaded, $bytes),
-            };
+                $type = $this->typeOf($response->header('Content-Type'), $downloaded);
+                $bytes = (int) filesize($downloaded);
 
-            return [...$result, 'quota_exceeded' => $this->quotaExceeded];
-        } finally {
-            File::deleteDirectory($workDir);
-        }
+                $result = match ($type) {
+                    'pdf' => $this->pdf($final, $host, $downloaded, $bytes),
+                    'image' => $this->image($final, $host, $downloaded, $bytes, $response->header('Content-Type')),
+                    default => $this->article($final, $host, $downloaded, $bytes),
+                };
+
+                return [...$result, 'quota_exceeded' => $this->quotaExceeded];
+            } finally {
+                File::deleteDirectory($workDir);
+            }
+        });
     }
 
     /**
      * @throws MediaFetchException
      */
-    private function download(string $url, string $to): \Illuminate\Http\Client\Response
+    private function download(string $url, string $to, string $proxy): Response
     {
         try {
+            $options = ['allow_redirects' => false, 'stream' => true];
+            if ($proxy) {
+                $options['proxy'] = $proxy;
+            }
+
             $response = Http::timeout(30)
                 ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Madini/1.0)', 'Accept' => '*/*'])
-                ->withOptions(['allow_redirects' => false, 'sink' => $to])
+                ->withOptions($options)
                 ->get($url);
         } catch (ConnectionException) {
             throw new MediaFetchException('This page could not be reached right now. It will be read again later if you retry.');
@@ -115,8 +122,37 @@ class WebCapture
             throw new MediaFetchException('This page could not be opened. It may be private, removed, or blocking automated reading.');
         }
 
-        if ((int) filesize($to) > self::MAX_PDF_BYTES) {
+        // Reject cheaply when the server declares an oversized body.
+        $declared = (int) $response->header('Content-Length');
+        if ($declared > self::MAX_PDF_BYTES) {
             throw new MediaFetchException('This file is too large to keep.');
+        }
+
+        // Stream in bounded chunks so nothing larger than the cap is ever
+        // written to disk, even when the server lies about its length.
+        $handle = @fopen($to, 'wb');
+        if ($handle === false) {
+            throw new MediaFetchException('This file could not be prepared for your library.');
+        }
+
+        $written = 0;
+        try {
+            $body = $response->toPsrResponse()->getBody();
+            while (! $body->eof()) {
+                $chunk = $body->read(self::MAX_PDF_BYTES > 65536 ? 65536 : self::MAX_PDF_BYTES);
+                if ($chunk === '') {
+                    break;
+                }
+
+                $written += strlen($chunk);
+                if ($written > self::MAX_PDF_BYTES) {
+                    throw new MediaFetchException('This file is too large to keep.');
+                }
+
+                fwrite($handle, $chunk);
+            }
+        } finally {
+            fclose($handle);
         }
 
         return $response;

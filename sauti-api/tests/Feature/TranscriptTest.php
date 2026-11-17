@@ -159,7 +159,7 @@ class TranscriptTest extends TestCase
         Queue::assertNotPushed(FetchTranscript::class);
     }
 
-    public function test_an_English_track_is_kept_when_another_language_is_rate_limited(): void
+    public function test_an_english_track_is_kept_when_another_language_is_rate_limited(): void
     {
         $this->fakeMediaTools(json_encode(self::METADATA), [
             'subtitleFailure' => Process::result(exitCode: 1, errorOutput: 'Unable to download subtitles for en-de: HTTP Error 429'),
@@ -171,7 +171,7 @@ class TranscriptTest extends TestCase
         $this->assertSame('en', $item->transcript_language);
     }
 
-    public function test_exact_English_is_preferred_over_regional_variants(): void
+    public function test_exact_english_is_preferred_over_regional_variants(): void
     {
         $dir = sys_get_temp_dir().'/subrank-'.uniqid();
         mkdir($dir);

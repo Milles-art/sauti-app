@@ -24,12 +24,15 @@ class VideoCapture
      */
     public function capture(string $url): MediaObject
     {
-        $target = UrlGuard::resolveFinal($url);
         $workDir = Storage::disk('local')->path(self::WORK_DIR.'/'.Str::uuid());
         File::makeDirectory($workDir, 0755, true);
 
         try {
-            $source = $this->download($target, $workDir);
+            $source = EgressProxy::run(function (string $proxy) use ($url, $workDir): string {
+                $target = UrlGuard::resolveFinal($url, $proxy);
+
+                return $this->download($target, $workDir, $proxy);
+            });
             $normalized = $this->normalise($source, $workDir.'/normalised.mp4');
 
             $bytes = filesize($normalized);
@@ -73,9 +76,9 @@ class VideoCapture
     /**
      * @throws MediaFetchException
      */
-    private function download(string $target, string $workDir): string
+    private function download(string $target, string $workDir, string $proxy): string
     {
-        $result = Process::timeout((int) config('services.ytdlp.download_timeout'))->run([
+        $args = [
             config('services.ytdlp.binary', 'yt-dlp'),
             '--ignore-config',
             '--no-warnings',
@@ -87,9 +90,15 @@ class VideoCapture
             (string) config('services.media.max_bytes'),
             '-o',
             $workDir.'/source.%(ext)s',
-            '--',
-            $target,
-        ]);
+        ];
+        if ($proxy) {
+            $args[] = '--proxy';
+            $args[] = $proxy;
+        }
+        $args[] = '--';
+        $args[] = $target;
+
+        $result = Process::timeout((int) config('services.ytdlp.download_timeout'))->run($args);
 
         if (! $result->successful()) {
             throw new MediaFetchException('Could not download this video. It may be private, age-restricted, or too large.');

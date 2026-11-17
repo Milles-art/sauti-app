@@ -29,37 +29,45 @@ class MediaMetadata
      */
     public function fetch(string $url): array
     {
-        $target = UrlGuard::resolveFinal($url);
+        return EgressProxy::run(function (string $proxy) use ($url): array {
+            $target = UrlGuard::resolveFinal($url, $proxy);
 
-        $result = Process::timeout((int) config('services.ytdlp.timeout', 60))->run([
-            config('services.ytdlp.binary', 'yt-dlp'),
-            '--ignore-config',
-            '--no-warnings',
-            '--no-playlist',
-            '--no-download',
-            '--dump-single-json',
-            '--',
-            $target,
-        ]);
+            $args = [
+                config('services.ytdlp.binary', 'yt-dlp'),
+                '--ignore-config',
+                '--no-warnings',
+                '--no-playlist',
+                '--no-download',
+                '--dump-single-json',
+            ];
+            if ($proxy) {
+                $args[] = '--proxy';
+                $args[] = $proxy;
+            }
+            $args[] = '--';
+            $args[] = $target;
 
-        if (! $result->successful()) {
-            throw new MediaFetchException('Could not read this link. It may be private, removed, or not supported yet.');
-        }
+            $result = Process::timeout((int) config('services.ytdlp.timeout', 60))->run($args);
 
-        $data = json_decode($result->output(), true);
-        if (! is_array($data)) {
-            throw new MediaFetchException('The source did not return usable details for this link.');
-        }
+            if (! $result->successful()) {
+                throw new MediaFetchException('Could not read this link. It may be private, removed, or not supported yet.');
+            }
 
-        return [
-            'title' => $this->string($data['title'] ?? null),
-            'creator' => $this->string($data['uploader'] ?? $data['channel'] ?? null),
-            'platform' => $this->platform($data['extractor_key'] ?? $data['extractor'] ?? ''),
-            'duration_seconds' => isset($data['duration']) && is_numeric($data['duration'])
-                ? (int) round((float) $data['duration'])
-                : null,
-            'thumbnail' => $this->httpUrl($data['thumbnail'] ?? null),
-        ];
+            $data = json_decode($result->output(), true);
+            if (! is_array($data)) {
+                throw new MediaFetchException('The source did not return usable details for this link.');
+            }
+
+            return [
+                'title' => $this->string($data['title'] ?? null),
+                'creator' => $this->string($data['uploader'] ?? $data['channel'] ?? null),
+                'platform' => $this->platform($data['extractor_key'] ?? $data['extractor'] ?? ''),
+                'duration_seconds' => isset($data['duration']) && is_numeric($data['duration'])
+                    ? (int) round((float) $data['duration'])
+                    : null,
+                'thumbnail' => $this->httpUrl($data['thumbnail'] ?? null),
+            ];
+        });
     }
 
     private function platform(string $extractor): string

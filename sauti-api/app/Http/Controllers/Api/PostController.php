@@ -9,6 +9,7 @@ use App\Models\Post;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -103,7 +104,7 @@ class PostController extends Controller
      * so clients never need a separate lookup for rendering. When a bearer
      * token is present, flag the posts the requester has liked.
      *
-     * @param  \Illuminate\Support\Collection<int, Post>  $posts
+     * @param  Collection<int, Post>  $posts
      * @return array<int, array<string, mixed>>
      */
     private function shape($posts, Request $request): array
@@ -130,8 +131,8 @@ class PostController extends Controller
     /**
      * The ids the requester has liked. Empty when signed out.
      *
-     * @param  \Illuminate\Support\Collection<int, string>  $postIds
-     * @return \Illuminate\Support\Collection<int, string>
+     * @param  Collection<int, string>  $postIds
+     * @return Collection<int, string>
      */
     private function likedPostIds(Request $request, $postIds)
     {

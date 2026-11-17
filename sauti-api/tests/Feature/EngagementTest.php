@@ -102,10 +102,10 @@ class EngagementTest extends TestCase
         // Signed out first: no flags of this requester, counts still server truth.
         $this->getJson('/api/posts')
             ->assertOk()
-            ->assertJsonPath("0.liked", false);
+            ->assertJsonPath('0.liked', false);
         $this->getJson('/api/authors')
             ->assertOk()
-            ->assertJsonPath("0.following", false);
+            ->assertJsonPath('0.following', false);
 
         $token = $this->user->createToken('sauti')->plainTextToken;
 
