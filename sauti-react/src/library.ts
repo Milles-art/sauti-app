@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { api, tokenStore, type NewSave, type Post, type SaveRecord } from './api';
+import { api, downloadSaveMedia, tokenStore, type NewSave, type Post, type SaveRecord } from './api';
 
 /*
  * Library model.
@@ -350,12 +350,15 @@ export const isPending = (item: SavedItem) => item.id.startsWith(REMOTE_PREFIX) 
 /** Map an API record into the screen model. Location is 'link' because no file is stored yet. */
 function fromServer(record: SaveRecord): SavedItem {
   const kind: SavedKind = record.kind === 'video' || record.kind === 'audio' || record.kind === 'pdf' || record.kind === 'image' ? record.kind : 'text';
+  const id = `${REMOTE_PREFIX}${record.id}`;
+  // 'device' only when this browser holds the file; 'cloud' while the server still holds it; otherwise no file.
+  const location: SavedLocation = deviceCopies.has(id) ? 'device' : record.mediaState === 'staged' ? 'cloud' : 'link';
   return {
-    id: `${REMOTE_PREFIX}${record.id}`,
+    id,
     url: record.url,
     kind,
     status: record.status,
-    location: 'link',
+    location,
     sourceType: record.sourceType,
     title: record.title,
     creator: record.creator ?? 'Unknown creator',
@@ -409,14 +412,109 @@ function upsert(item: SavedItem): SavedItem[] {
 
 let remoteRequest = 0;
 
+/* ------------------------- store-and-forward ---------------------------- */
+
+/** Remote items whose video the server still holds and this browser has not yet received. */
+let stagedRemote = new Map<string, { id: number; bytes: number }>();
+/** Remote item ids whose video is in this browser's private file storage. */
+let deviceCopies = new Set<string>();
+let delivering = false;
+
+type DirectoryLike = {
+  getFileHandle: (name: string, options?: { create?: boolean }) => Promise<FileSystemFileHandle>;
+  removeEntry: (name: string) => Promise<void>;
+  entries: () => AsyncIterable<[string, unknown]>;
+};
+
+async function deviceDirectory(): Promise<DirectoryLike | null> {
+  try {
+    return ((await navigator.storage?.getDirectory?.()) as unknown as DirectoryLike | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const deviceFileName = (id: number) => `save-${id}.mp4`;
+
+async function loadDeviceCopies(): Promise<void> {
+  const root = await deviceDirectory();
+  if (!root) return;
+  const next = new Set<string>();
+  try {
+    for await (const [name] of root.entries()) {
+      const match = /^save-(\d+)\.mp4$/.exec(name);
+      if (match) next.add(`${REMOTE_PREFIX}${match[1]}`);
+    }
+  } catch {
+    /* storage unreadable: nothing is claimed as on this device */
+  }
+  deviceCopies = next;
+}
+
+/**
+ * Write one staged video to this browser, check its size against the server,
+ * and only then tell the server it arrived (which lets the server delete its copy).
+ */
+async function deliverOne(root: DirectoryLike, itemId: string, record: { id: number; bytes: number }): Promise<void> {
+  const response = await downloadSaveMedia(record.id);
+  const handle = await root.getFileHandle(deviceFileName(record.id), { create: true });
+  const writable = await handle.createWritable();
+  await response.body!.pipeTo(writable);
+
+  const written = (await handle.getFile()).size;
+  if (written !== record.bytes) {
+    await root.removeEntry(deviceFileName(record.id)).catch(() => undefined);
+    throw new LibraryError('The download was incomplete, so it was discarded. It will be tried again.');
+  }
+
+  await api.confirmSaveMedia(record.id, record.bytes);
+  stagedRemote.delete(itemId);
+  deviceCopies.add(itemId);
+}
+
+async function deliverPending(): Promise<void> {
+  if (delivering || accountUserId === null || stagedRemote.size === 0) return;
+  const root = await deviceDirectory();
+  if (!root) return;
+
+  delivering = true;
+  try {
+    for (const [itemId, record] of Array.from(stagedRemote.entries())) {
+      try {
+        if (deviceCopies.has(itemId)) {
+          // A complete copy from an earlier visit whose confirmation never arrived.
+          const handle = await root.getFileHandle(deviceFileName(record.id));
+          if ((await handle.getFile()).size !== record.bytes) continue;
+          await api.confirmSaveMedia(record.id, record.bytes);
+          stagedRemote.delete(itemId);
+        } else {
+          await deliverOne(root, itemId, record);
+        }
+        await refreshRemote();
+      } catch {
+        /* left on the server; the next refresh tries again */
+      }
+    }
+  } finally {
+    delivering = false;
+  }
+}
+
 async function refreshRemote(): Promise<void> {
   const request = ++remoteRequest;
   const userId = accountUserId;
   try {
+    await loadDeviceCopies();
     const { items } = await api.saves();
     if (request === remoteRequest && accountUserId === userId && userId !== null) {
+      stagedRemote = new Map(
+        items
+          .filter((record) => record.mediaState === 'staged' && (record.sizeBytes ?? 0) > 0)
+          .map((record) => [`${REMOTE_PREFIX}${record.id}`, { id: record.id, bytes: record.sizeBytes ?? 0 }]),
+      );
       snapshot = items.map(fromServer);
       emit();
+      void deliverPending();
     }
   } catch {
     /* keep what is on screen; the next refresh retries */
@@ -472,6 +570,8 @@ export async function setLibraryAccount(userId: number | null): Promise<void> {
   refreshTimer = null;
   accountUserId = userId;
   if (userId === null) {
+    stagedRemote = new Map();
+    deviceCopies = new Set();
     snapshot = hydrate();
     emit();
     return;

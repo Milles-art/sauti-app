@@ -134,6 +134,16 @@ class SavedItemController extends Controller
         return response()->json(['item' => $this->shape($item), 'duplicate' => false], 201);
     }
 
+    /** 'staged' while the server holds a file this item's device has not confirmed; 'delivered' once it has. */
+    private function mediaState(SavedItem $item): ?string
+    {
+        if ($item->media_delivered_at !== null) {
+            return 'delivered';
+        }
+
+        return $item->mediaObject?->state === 'staged' ? 'staged' : null;
+    }
+
     private function postKind(string $kind): string
     {
         return $kind === 'text' ? 'article' : $kind;
@@ -156,6 +166,7 @@ class SavedItemController extends Controller
             'failureReason' => $item->failure_reason,
             'durationSeconds' => $item->duration_seconds,
             'sizeBytes' => $item->size_bytes,
+            'mediaState' => $this->mediaState($item),
             'collection' => $item->collection,
             'thumbnail' => $item->thumbnail,
             'excerpt' => $item->excerpt,

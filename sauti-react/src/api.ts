@@ -62,6 +62,8 @@ export type SaveRecord = {
   excerpt: string | null;
   transcript: string | null;
   transcriptLanguage: string | null;
+  /** 'staged': the server still holds the file for this device. 'delivered': a device confirmed it. */
+  mediaState: 'staged' | 'delivered' | null;
   note: string | null;
   postId: string | null;
   savedAt: string | null;
@@ -231,6 +233,11 @@ export const api = {
     request<{ deleted: boolean; comments: number }>(`/comments/${id}`, { method: 'DELETE' }),
   createPost: (input: NewPost) => request<Post>('/posts', { method: 'POST', body: JSON.stringify(input) }),
   saves: () => request<{ items: SaveRecord[] }>('/saves'),
+  confirmSaveMedia: (id: number, bytes: number) =>
+    request<{ delivered: boolean; alreadyConfirmed: boolean }>(`/saves/${id}/media/received`, {
+      method: 'POST',
+      body: JSON.stringify({ bytes }),
+    }),
   createSave: (input: NewSave) =>
     request<{ item: SaveRecord; duplicate: boolean }>('/saves', { method: 'POST', body: JSON.stringify(input) }),
   deleteSave: (id: number) => request<{ removed: boolean }>(`/saves/${id}`, { method: 'DELETE' }),
@@ -245,6 +252,25 @@ export const api = {
     });
   },
 };
+
+/** The staged video as a stream, for writing to this device. Signed in as the owner only. */
+export async function downloadSaveMedia(id: number): Promise<Response> {
+  const headers = new Headers({ Accept: 'video/mp4' });
+  const token = tokenStore.get();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}/saves/${id}/media`, { headers });
+  } catch {
+    throw new ApiError('The video could not be downloaded. Check your connection and try again.');
+  }
+
+  if (response.status === 410) throw new ApiError('This video is no longer waiting on the server.', 410);
+  if (!response.ok || !response.body) throw new ApiError('The video could not be downloaded.', response.status);
+
+  return response;
+}
 
 /** Dispatched by the client whenever a request fails with 401. */
 export const onSignedOut = (handler: () => void): (() => void) => {

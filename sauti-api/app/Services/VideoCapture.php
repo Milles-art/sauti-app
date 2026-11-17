@@ -39,23 +39,32 @@ class VideoCapture
 
             $sha = hash_file('sha256', $normalized);
 
-            $existing = MediaObject::where('sha256', $sha)->first();
-            if ($existing !== null) {
-                return $existing;
-            }
-
             $relative = self::STAGING_DIR.'/'.$sha.'.mp4';
-            File::ensureDirectoryExists(dirname(Storage::disk('local')->path($relative)));
-            File::move($normalized, Storage::disk('local')->path($relative));
-
-            return MediaObject::create([
-                'sha256' => $sha,
+            $attributes = [
                 'path' => $relative,
                 'bytes' => $bytes,
                 'mime' => 'video/mp4',
                 'state' => 'staged',
                 'expires_at' => now()->addHours((int) config('services.media.staged_hours')),
-            ]);
+            ];
+
+            // Reuse a copy only while the server really holds it. A record for a
+            // file that was already delivered or removed is restaged in place.
+            $existing = MediaObject::where('sha256', $sha)->first();
+            if ($existing !== null && $existing->state === 'staged' && Storage::disk('local')->exists($existing->path)) {
+                return $existing;
+            }
+
+            File::ensureDirectoryExists(dirname(Storage::disk('local')->path($relative)));
+            File::move($normalized, Storage::disk('local')->path($relative));
+
+            if ($existing !== null) {
+                $existing->update($attributes);
+
+                return $existing;
+            }
+
+            return MediaObject::create([...$attributes, 'sha256' => $sha]);
         } finally {
             File::deleteDirectory($workDir);
         }

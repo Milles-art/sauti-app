@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\FollowController;
 use App\Http\Controllers\Api\LikeController;
+use App\Http\Controllers\Api\MediaDeliveryController;
 use App\Http\Controllers\Api\PostController;
 use App\Http\Controllers\Api\SavedItemController;
 use App\Http\Controllers\Api\TrendingController;
@@ -40,3 +41,5 @@ Route::delete('/comments/{comment}', [CommentController::class, 'destroy'])->mid
 Route::get('/saves', [SavedItemController::class, 'index'])->middleware('auth:sanctum');
 Route::post('/saves', [SavedItemController::class, 'store'])->middleware(['auth:sanctum', 'throttle:60,1']);
 Route::delete('/saves/{savedItem}', [SavedItemController::class, 'destroy'])->middleware('auth:sanctum');
+Route::get('/saves/{savedItem}/media', [MediaDeliveryController::class, 'download'])->middleware('auth:sanctum');
+Route::post('/saves/{savedItem}/media/received', [MediaDeliveryController::class, 'received'])->middleware('auth:sanctum');

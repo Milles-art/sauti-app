@@ -34,12 +34,14 @@ class SavedItem extends Model
         'size_bytes',
         'transcript',
         'transcript_language',
+        'media_delivered_at',
     ];
 
     protected function casts(): array
     {
         return [
             'fetched_at' => 'datetime',
+            'media_delivered_at' => 'datetime',
         ];
     }
 
