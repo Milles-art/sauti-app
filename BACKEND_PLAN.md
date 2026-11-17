@@ -1,4 +1,4 @@
-# Skill-Up — Backend build plan
+# Madini — Backend build plan
 
 *Working plan for the Laravel API and its workers. Product rules live in `PRODUCT.md`; this file says what the server has to do, in what order, and how we know each step is done.*
 

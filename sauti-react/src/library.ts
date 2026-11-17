@@ -254,10 +254,14 @@ let accountUserId: number | null = cachedUserId();
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
+/** Platform name for this app's own posts. 'Skill-Up' and 'Social App' are earlier names kept in saved browser copies. */
+const OWN_PLATFORMS = ['Madini', 'Skill-Up', 'Social App'];
+const isOwnPlatform = (platform: string): boolean => OWN_PLATFORMS.includes(platform);
+
 /** Old saved items predate the trust label; derive it from what we already know. */
 function deriveSourceType(item: Pick<SavedItem, 'status' | 'location' | 'platform'>): SavedSourceType {
   if (item.status === 'link_only' || item.location === 'link') return 'link';
-  return item.platform === 'Skill-Up' || item.platform === 'Social App' ? 'provided' : 'captured';
+  return isOwnPlatform(item.platform) ? 'provided' : 'captured';
 }
 
 /** The browser copy, or null when nothing has been saved here yet. */
@@ -387,7 +391,7 @@ function toServerPayload(item: SavedItem): NewSave {
     source_type: item.sourceType,
     collection: item.collection ?? undefined,
   };
-  if (item.platform === 'Skill-Up') {
+  if (isOwnPlatform(item.platform)) {
     payload.creator = item.creator;
     payload.platform = item.platform;
     payload.post_id = postIdOf(item.url) ?? undefined;
@@ -693,7 +697,7 @@ export async function saveLink(rawUrl: string, onUpdate?: (update: ProbeUpdate) 
 /** Save a post from the existing feed into the personal library. */
 /** A feed post is saved if its item points at this post id, whatever host the link was built on. */
 export const isPostSaved = (items: SavedItem[], postId: string): boolean =>
-  items.some((item) => item.platform === 'Skill-Up' && item.url.endsWith(`/post/${postId}`));
+  items.some((item) => isOwnPlatform(item.platform) && item.url.endsWith(`/post/${postId}`));
 
 export async function savePost(post: Post): Promise<{ item: SavedItem; duplicate: boolean }> {
   const url = `${window.location.origin}/post/${post.id}`;
@@ -708,7 +712,7 @@ export async function savePost(post: Post): Promise<{ item: SavedItem; duplicate
     location: 'cloud',
     title: post.title?.trim() || post.body.trim().slice(0, 90) || `Post by ${post.author.name}`,
     creator: post.author.name,
-    platform: 'Skill-Up',
+    platform: 'Madini',
     durationSeconds: null,
     sizeBytes: null,
     thumbnail: post.kind === 'image' ? post.media : post.poster,

@@ -29,7 +29,7 @@ class UrlGuard
             try {
                 $response = Http::timeout(10)
                     ->withOptions(['allow_redirects' => false])
-                    ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Skill-Up/1.0)'])
+                    ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Madini/1.0)'])
                     ->head($current);
             } catch (ConnectionException) {
                 // Some sites refuse HEAD or stall; the downloader will report the failure.

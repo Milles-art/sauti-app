@@ -1,12 +1,12 @@
-# Skill-Up React frontend
+# Madini React frontend
 
 A React and TypeScript recreation of https://no-changes-997422.onhercules.app/ using Vite. The layout, typography, colors, sample posts, Explore categories, creator profiles, media cards, and responsive navigation follow the supplied reference.
 
-The product is **Skill-Up**; the repository and API keep the historical `sauti` code-name (packages, `sauti-*` localStorage keys, `/api` paths). The brand canvas is green in both themes, with a single teal-green accent (`--trust`) reserved for captured/saved provenance.
+The product is **Madini**; the repository and API keep the historical `sauti` code-name (packages, `sauti-*` localStorage keys, `/api` paths). The brand canvas is green in both themes, with a single teal-green accent (`--trust`) reserved for captured/saved provenance.
 
 ## Run locally
 
-The frontend needs the Skill-Up API running. In one terminal:
+The frontend needs the Madini API running. In one terminal:
 
 ```sh
 cd ../sauti-api

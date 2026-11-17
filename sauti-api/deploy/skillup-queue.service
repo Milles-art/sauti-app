@@ -1,5 +1,5 @@
 [Unit]
-Description=Skill-Up background queue worker (saved link ingestion)
+Description=Madini background queue worker (saved link ingestion)
 After=network-online.target
 
 [Service]

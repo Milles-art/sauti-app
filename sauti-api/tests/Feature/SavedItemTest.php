@@ -272,7 +272,7 @@ class SavedItemTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('item.status', 'ready')
             ->assertJsonPath('item.creator', $post->author->name)
-            ->assertJsonPath('item.platform', 'Skill-Up')
+            ->assertJsonPath('item.platform', 'Madini')
             ->assertJsonPath('item.sourceType', 'provided')
             ->assertJsonPath('item.url', rtrim(config('app.public_url'), '/').'/post/'.$post->id);
 

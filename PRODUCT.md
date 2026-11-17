@@ -1,14 +1,14 @@
-# Skill-Up — Product Brief
+# Madini — Product Brief
 
 *Library-first. Social second. Written as the working definition of the product.*
 
-> **Name:** the product is **Skill-Up**. "Sauti" remains only as an internal code-name for the repository and API paths.
+> **Name:** the product is **Madini**. "Sauti" remains only as an internal code-name for the repository and API paths.
 
 ---
 
 ## One line
 
-**Skill-Up is a personal library for anything worth learning from — pull in a video, podcast, article, PDF, doc, or image from anywhere on the internet, keep it, find it again, and share it with credit.**
+**Madini is a personal library for anything worth learning from — pull in a video, podcast, article, PDF, doc, or image from anywhere on the internet, keep it, find it again, and share it with credit.**
 
 Not another feed you scroll and forget. A place where what you found stays found.
 
@@ -21,7 +21,7 @@ Existing social platforms are built to keep you scrolling, not to help you keep 
 ## The idea, in one flow
 
 1. **You find something.** A lecture on YouTube, a podcast episode, a thread, a research PDF, a recipe video, a conference talk.
-2. **You paste the link.** Skill-Up fetches the actual material — not just a bookmark — and files it in your library with its source, creator, and platform attached.
+2. **You paste the link.** Madini fetches the actual material — not just a bookmark — and files it in your library with its source, creator, and platform attached.
 3. **It is kept properly.** Organized by type and collection, searchable by title *and by what is said inside it*, available offline, and protected from link rot.
 4. **You share what is worth sharing.** Publishing an item to a community carries its source link, platform, and original creator with it automatically. Credit is structural, not a courtesy.
 5. **Others save it into their own libraries.** The loop is learning, not engagement.
@@ -68,7 +68,7 @@ The current frontend **stays**. The library is added alongside it, not swapped i
 
 - Navigation puts **Library** first; Home remains the social feed, one tap away.
 - The feed becomes the distribution surface for saved material — a post can be a credited share of a library item.
-- The rename to **Skill-Up** was a copy-and-palette change, not a redesign: same layout, same features.
+- The rename to **Madini** was a copy-and-palette change, not a redesign: same layout, same features.
 
 Nothing that works today gets deleted to make room for the library.
 
@@ -223,7 +223,7 @@ Laravel API (Sanctum auth, queues for ingestion), React + TypeScript PWA fronten
 
 **Locked**
 
-1. **Name:** Skill-Up. (The repo and API keep the `sauti` code-name; the UI and product name are Skill-Up.)
+1. **Name:** Madini. (The repo and API keep the `sauti` code-name; the UI and product name are Madini.)
 2. **Library scope:** strictly personal in v1. A shared shelf is *not* a v1 feature; if added later, it is an explicit opt-in the owner makes for a collection, never a default.
 3. **Default public share:** credited link + title + thumbnail + your note, or a short excerpt — not the full media file.
 4. **Communities:** invite or approval to join, member-gated content.

@@ -60,7 +60,7 @@ class SavedItemController extends Controller
             'url' => rtrim((string) config('app.public_url'), '/').'/post/'.$post->id,
             'title' => Str::limit($post->title ?: $post->body, 190, ''),
             'creator' => $post->author?->name ?? $post->handle,
-            'platform' => 'Skill-Up',
+            'platform' => 'Madini',
             'kind' => $this->postKind($post->kind),
             'source_type' => 'provided',
             'collection' => $post->category,
