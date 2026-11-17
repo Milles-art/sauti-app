@@ -25,7 +25,7 @@ class SavedItem extends Model
         'failure_reason',
         'duration_seconds',
         'fetched_at',
-        'collection',
+        'collection_id',
         'thumbnail',
         'excerpt',
         'note',
@@ -49,6 +49,12 @@ class SavedItem extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** @return BelongsTo<Collection, $this> */
+    public function collection(): BelongsTo
+    {
+        return $this->belongsTo(Collection::class);
     }
 
     /** @return BelongsTo<MediaObject, $this> */

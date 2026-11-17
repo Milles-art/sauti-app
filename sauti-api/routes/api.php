@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\AuthorController;
 use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\CollectionController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\FollowController;
 use App\Http\Controllers\Api\LikeController;
@@ -42,5 +43,11 @@ Route::get('/saves', [SavedItemController::class, 'index'])->middleware('auth:sa
 Route::get('/saves/usage', [SavedItemController::class, 'usage'])->middleware('auth:sanctum');
 Route::post('/saves', [SavedItemController::class, 'store'])->middleware(['auth:sanctum', 'throttle:60,1']);
 Route::delete('/saves/{savedItem}', [SavedItemController::class, 'destroy'])->middleware('auth:sanctum');
+Route::put('/saves/{savedItem}', [SavedItemController::class, 'update'])->middleware('auth:sanctum');
+
+Route::get('/collections', [CollectionController::class, 'index'])->middleware('auth:sanctum');
+Route::post('/collections', [CollectionController::class, 'store'])->middleware('auth:sanctum');
+Route::put('/collections/{collection}', [CollectionController::class, 'update'])->middleware('auth:sanctum');
+Route::delete('/collections/{collection}', [CollectionController::class, 'destroy'])->middleware('auth:sanctum');
 Route::get('/saves/{savedItem}/media', [MediaDeliveryController::class, 'download'])->middleware('auth:sanctum');
 Route::post('/saves/{savedItem}/media/received', [MediaDeliveryController::class, 'received'])->middleware('auth:sanctum');

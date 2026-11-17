@@ -58,6 +58,7 @@ export type SaveRecord = {
   durationSeconds: number | null;
   sizeBytes: number | null;
   collection: string | null;
+  collectionId: number | null;
   thumbnail: string | null;
   excerpt: string | null;
   transcript: string | null;
@@ -82,6 +83,7 @@ export type NewSave = {
   post_id?: string;
 };
 
+export type CollectionRecord = { id: number; name: string; itemCount: number };
 export type Category = { name: string; image: string };
 export type TrendingTag = { tag: string; count: string };
 export type User = { id: number; name: string; email: string };
@@ -235,6 +237,11 @@ export const api = {
   createPost: (input: NewPost) => request<Post>('/posts', { method: 'POST', body: JSON.stringify(input) }),
   saves: () => request<{ items: SaveRecord[] }>('/saves'),
   saveUsage: () => request<{ used: number; limit: number; remaining: number }>('/saves/usage'),
+  collections: () => request<{ collections: CollectionRecord[] }>('/collections'),
+  createCollection: (name: string) => request<{ collection: CollectionRecord }>('/collections', { method: 'POST', body: JSON.stringify({ name }) }),
+  renameCollection: (id: number, name: string) => request<{ collection: CollectionRecord }>(`/collections/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }),
+  deleteCollection: (id: number) => request<{ deleted: boolean }>(`/collections/${id}`, { method: 'DELETE' }),
+  moveSave: (id: number, collectionId: number | null) => request<{ item: SaveRecord }>(`/saves/${id}`, { method: 'PUT', body: JSON.stringify({ collection_id: collectionId }) }),
   confirmSaveMedia: (id: number, bytes: number) =>
     request<{ delivered: boolean; alreadyConfirmed: boolean }>(`/saves/${id}/media/received`, {
       method: 'POST',

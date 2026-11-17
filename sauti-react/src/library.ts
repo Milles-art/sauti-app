@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { api, downloadSaveMedia, tokenStore, type NewSave, type Post, type SaveRecord } from './api';
+import { api, downloadSaveMedia, tokenStore, type CollectionRecord, type NewSave, type Post, type SaveRecord } from './api';
 
 /*
  * Library model.
@@ -60,6 +60,7 @@ export type SavedItem = {
   transcript: string | null;
   reason: string | null;
   collection: string | null;
+  collectionId: number | null;
   tags: string[];
   savedAt: string;
 };
@@ -90,6 +91,7 @@ const FIXTURES: SavedItem[] = [
       'So today we are going to talk about algorithms, and we are going to talk about computation. An algorithm is a specification of a sequence of steps to solve a problem…',
     reason: null,
     collection: 'Computer Science',
+    collectionId: null,
     tags: ['algorithms', 'lecture', 'mit'],
     savedAt: '2026-11-12T09:14:00.000Z',
   },
@@ -110,6 +112,7 @@ const FIXTURES: SavedItem[] = [
     transcript: null,
     reason: null,
     collection: 'Computer Science',
+    collectionId: null,
     tags: ['problem set', 'hashing'],
     savedAt: '2026-11-12T09:20:00.000Z',
   },
@@ -131,6 +134,7 @@ const FIXTURES: SavedItem[] = [
       'Spacing is not a trick, it is a property of how memories consolidate. When you revisit material after forgetting some of it, the act of retrieval is what strengthens the trace…',
     reason: null,
     collection: 'Learning science',
+    collectionId: null,
     tags: ['memory', 'spacing', 'podcast'],
     savedAt: '2026-11-13T18:02:00.000Z',
   },
@@ -151,6 +155,7 @@ const FIXTURES: SavedItem[] = [
     transcript: null,
     reason: null,
     collection: 'Learning science',
+    collectionId: null,
     tags: ['spaced repetition', 'notes'],
     savedAt: '2026-11-13T18:20:00.000Z',
   },
@@ -171,6 +176,7 @@ const FIXTURES: SavedItem[] = [
     transcript: null,
     reason: null,
     collection: 'Biology',
+    collectionId: null,
     tags: ['cells', 'infographic'],
     savedAt: '2026-11-14T07:41:00.000Z',
   },
@@ -191,6 +197,7 @@ const FIXTURES: SavedItem[] = [
     transcript: 'A limit tells us what value a function approaches as the input gets closer to some number…',
     reason: null,
     collection: 'Mathematics',
+    collectionId: null,
     tags: ['calculus', 'limits'],
     savedAt: '2026-11-14T20:05:00.000Z',
   },
@@ -211,6 +218,7 @@ const FIXTURES: SavedItem[] = [
     transcript: null,
     reason: 'X blocks automated reading. The link and its source are kept; the thread text is not.',
     collection: 'Computer Science',
+    collectionId: null,
     tags: ['papers', 'reading list'],
     savedAt: '2026-11-14T21:12:00.000Z',
   },
@@ -231,6 +239,7 @@ const FIXTURES: SavedItem[] = [
     transcript: 'Start with what you believed before the test, then weigh it by how likely the evidence is under each hypothesis…',
     reason: null,
     collection: 'Mathematics',
+    collectionId: null,
     tags: ['bayes', 'statistics'],
     savedAt: '2026-11-15T06:30:00.000Z',
   },
@@ -374,6 +383,7 @@ function fromServer(record: SaveRecord): SavedItem {
     transcript: record.transcript || record.bodyText,
     reason: record.failureReason,
     collection: record.collection,
+    collectionId: record.collectionId,
     tags: [],
     savedAt: record.savedAt ?? new Date().toISOString(),
   };
@@ -398,6 +408,7 @@ function toServerPayload(item: SavedItem): NewSave {
     source_type: item.sourceType,
     collection: item.collection ?? undefined,
   };
+  if (item.collectionId !== null) (payload as NewSave & { collection_id: number }).collection_id = item.collectionId;
   if (isOwnPlatform(item.platform)) {
     payload.creator = item.creator;
     payload.platform = item.platform;
@@ -573,6 +584,7 @@ export async function setLibraryAccount(userId: number | null): Promise<void> {
   if (refreshTimer) clearTimeout(refreshTimer);
   refreshTimer = null;
   accountUserId = userId;
+  collectionSnapshot = null;
   if (userId === null) {
     stagedRemote = new Map();
     deviceCopies = new Set();
@@ -583,8 +595,12 @@ export async function setLibraryAccount(userId: number | null): Promise<void> {
   snapshot = [];
   emit();
   await refreshRemote();
+  refreshCollections();
   await migrateDeviceCopy(userId);
-  if (accountUserId === userId) await refreshRemote();
+  if (accountUserId === userId) {
+    await refreshRemote();
+    refreshCollections();
+  }
 }
 
 /* ------------------------------ helpers --------------------------------- */
@@ -748,6 +764,7 @@ function buildItem(href: string, host: string, plan: Plan): SavedItem {
     transcript: null,
     reason: plan.reason,
     collection: null,
+    collectionId: null,
     tags: [],
     savedAt: new Date().toISOString(),
   };
@@ -824,6 +841,7 @@ export async function savePost(post: Post): Promise<{ item: SavedItem; duplicate
     transcript: null,
     reason: null,
     collection: post.category,
+    collectionId: null,
     tags: post.tags,
     savedAt: new Date().toISOString(),
   };
@@ -864,4 +882,77 @@ export async function keepOnDevice(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/* ---------------------------- collections -------------------------------- */
+
+const EMPTY_COLLECTIONS: CollectionRecord[] = [];
+let collectionSnapshot: CollectionRecord[] | null = null;
+const collectionListeners = new Set<() => void>();
+
+function refreshCollections() {
+  if (accountUserId === null) {
+    collectionSnapshot = [];
+    collectionListeners.forEach((l) => l());
+    return;
+  }
+  api.collections()
+    .then(({ collections }) => {
+      collectionSnapshot = collections;
+      collectionListeners.forEach((l) => l());
+    })
+    .catch(() => {
+      /* keep the last list on screen */
+    });
+}
+
+function getCollections(): CollectionRecord[] {
+  return collectionSnapshot ?? EMPTY_COLLECTIONS;
+}
+
+function subscribeCollections(listener: () => void) {
+  collectionListeners.add(listener);
+  // First subscriber triggers the initial fetch.
+  if (accountUserId !== null && collectionSnapshot === null) refreshCollections();
+  return () => {
+    collectionListeners.delete(listener);
+  };
+}
+
+export function useCollections(): CollectionRecord[] {
+  return useSyncExternalStore(subscribeCollections, getCollections, getCollections);
+}
+
+export async function createCollection(name: string): Promise<void> {
+  await api.createCollection(name);
+  refreshCollections();
+}
+
+export async function renameCollection(id: number, name: string): Promise<void> {
+  await api.renameCollection(id, name);
+  refreshCollections();
+}
+
+export async function deleteCollection(id: number): Promise<void> {
+  await api.deleteCollection(id);
+  refreshCollections();
+  void refreshRemote();
+}
+
+export async function moveToCollection(item: SavedItem, collectionId: number | null): Promise<void> {
+  const serverId = remoteId(item.id);
+  if (serverId === null) {
+    // Browser-only preview: set the name from the shared list.
+    const name = collectionId === null ? null : getCollections().find((c) => c.id === collectionId)?.name ?? null;
+    commit(getLibrary().map((entry) => (entry.id === item.id ? { ...entry, collection: name, collectionId } : entry)));
+    return;
+  }
+  const { item: record } = await api.moveSave(serverId, collectionId);
+  commit(upsert(fromServer(record)));
+  refreshCollections();
+}
+
+/** Reset collection state when the account changes. */
+export function resetCollections() {
+  collectionSnapshot = null;
 }

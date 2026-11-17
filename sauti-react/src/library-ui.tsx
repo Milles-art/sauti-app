@@ -24,7 +24,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { api, type Post, type User } from './api';
+import { api, type CollectionRecord, type Post, type User } from './api';
 import { AuthContext, Link, PageHeading, ToastContext } from './ui';
 import {
   CLOUD_QUOTA_BYTES,
@@ -37,12 +37,17 @@ import {
   SOURCE_TYPE_LABEL,
   cloudUsage,
   collectionsOf,
+  createCollection,
+  deleteCollection,
+  renameCollection,
+  useCollections,
   devicePersisted,
   deviceStorage,
   formatBytes,
   formatDuration,
   keepOnDevice,
   matches,
+  moveToCollection,
   removeItem,
   resetLibrary,
   saveLink,
@@ -135,6 +140,121 @@ function OfflineBadge() {
     <span className="badge-loc badge-offline" title="Available without an internet connection">
       <WifiOff size={12} /> Offline
     </span>
+  );
+}
+
+function CollectionPicker({ item, onMove }: { item: SavedItem; onMove: (id: number | null) => void }) {
+  const collections = useCollections();
+  return (
+    <select
+      aria-label="Move to collection"
+      value={item.collectionId ?? ''}
+      onChange={(e) => onMove(e.target.value ? Number(e.target.value) : null)}
+    >
+      <option value="">No collection</option>
+      {collections.map((c) => (
+        <option key={c.id} value={c.id}>{c.name}</option>
+      ))}
+    </select>
+  );
+}
+
+function CollectionsPanel() {
+  const collections = useCollections();
+  const notify = useContext(ToastContext);
+  const [name, setName] = useState('');
+  const [editing, setEditing] = useState<CollectionRecord | null>(null);
+  const [editName, setEditName] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const add = async () => {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    try {
+      await createCollection(name.trim());
+      setName('');
+      notify('Collection created');
+    } catch (caught) {
+      notify(caught instanceof Error ? caught.message : 'Could not create the collection.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveRename = async () => {
+    if (!editing || !editName.trim() || busy) return;
+    setBusy(true);
+    try {
+      await renameCollection(editing.id, editName.trim());
+      setEditing(null);
+      notify('Collection renamed');
+    } catch (caught) {
+      notify(caught instanceof Error ? caught.message : 'Could not rename the collection.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (collection: CollectionRecord) => {
+    if (!window.confirm(`Delete “${collection.name}”? Items stay in your library.`)) return;
+    setBusy(true);
+    try {
+      await deleteCollection(collection.id);
+      notify('Collection deleted');
+    } catch {
+      notify('Could not delete the collection.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="collections-panel" aria-label="Collections">
+      <div className="collections-head">
+        <h2>Collections</h2>
+        <span className="muted">{collections.length} {collections.length === 1 ? 'folder' : 'folders'}</span>
+      </div>
+      <div className="collections-add">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && add()}
+          placeholder="New collection name"
+          aria-label="New collection name"
+        />
+        <button className="button secondary small" onClick={add} disabled={busy || !name.trim()}>
+          <Library size={14} /> Add
+        </button>
+      </div>
+      {collections.length > 0 && (
+        <ul className="collection-list">
+          {collections.map((c) => (
+            <li key={c.id}>
+              {editing?.id === c.id ? (
+                <>
+                  <input
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && saveRename()}
+                    aria-label="Rename collection"
+                    autoFocus
+                  />
+                  <button className="button secondary small" onClick={saveRename} disabled={busy}>Save</button>
+                  <button className="button ghost small" onClick={() => setEditing(null)}>Cancel</button>
+                </>
+              ) : (
+                <>
+                  <span className="collection-name">{c.name}</span>
+                  <span className="muted collection-count">{c.itemCount} items</span>
+                  <button className="button ghost small" onClick={() => { setEditing(c); setEditName(c.name); }}>Rename</button>
+                  <button className="button ghost small danger" onClick={() => remove(c)} disabled={busy}>Delete</button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -245,6 +365,8 @@ export function LibraryPage() {
         </div>
       </section>
 
+      {user && <CollectionsPanel />}
+
       <div className="lib-toolbar">
         <label className="search-field lib-search">
           <Search size={17} />
@@ -345,13 +467,19 @@ export function LibraryPage() {
             setSelected(null);
             notify('Removed from your library');
           }}
+          onMove={(collectionId) => {
+            void moveToCollection(selected, collectionId).then(() => {
+              setSelected(null);
+              notify(collectionId ? 'Moved to collection' : 'Removed from collection');
+            }).catch(() => notify('Could not move this item.'));
+          }}
         />
       )}
     </>
   );
 }
 
-function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => void; onRemove: () => void }) {
+function ItemDialog({ item, close, onRemove, onMove }: { item: SavedItem; close: () => void; onRemove: () => void; onMove: (collectionId: number | null) => void }) {
   const notify = useContext(ToastContext);
   const ref = useRef<HTMLDialogElement>(null);
   const meta = KIND_META[item.kind];
@@ -460,6 +588,12 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
         <div>
           <dt>Creator</dt>
           <dd>{item.creator}</dd>
+        </div>
+        <div>
+          <dt>Collection</dt>
+          <dd>
+            <CollectionPicker item={item} onMove={onMove} />
+          </dd>
         </div>
         <div>
           <dt>Data source</dt>

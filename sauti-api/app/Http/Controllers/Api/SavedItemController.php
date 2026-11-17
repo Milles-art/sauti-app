@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\IngestSavedItem;
+use App\Models\Collection;
 use App\Models\Post;
 use App\Services\QuotaService;
 use App\Models\SavedItem;
@@ -50,6 +51,7 @@ class SavedItemController extends Controller
         $validated = $request->validate([
             'post_id' => ['required', 'string', 'max:40'],
             'collection' => ['nullable', 'string', 'max:60'],
+            'collection_id' => ['nullable', 'integer', 'exists:collections,id'],
         ]);
 
         $post = Post::with('author')->find($validated['post_id']);
@@ -64,7 +66,7 @@ class SavedItemController extends Controller
             'platform' => 'Madini',
             'kind' => $this->postKind($post->kind),
             'source_type' => 'provided',
-            'collection' => $post->category,
+            'collection_id' => $this->resolveCollection($request, $validated, $post->category),
             'excerpt' => Str::limit($post->body, 2000, ''),
             'post_id' => $post->id,
         ], needsFetch: false);
@@ -82,6 +84,7 @@ class SavedItemController extends Controller
             'kind' => ['required', Rule::in(SavedItem::KINDS)],
             'source_type' => ['required', Rule::in(SavedItem::SOURCE_TYPES)],
             'collection' => ['nullable', 'string', 'max:60'],
+            'collection_id' => ['nullable', 'integer', 'exists:collections,id'],
         ]);
 
         return $this->persist($request, [
@@ -89,8 +92,61 @@ class SavedItemController extends Controller
             'title' => $validated['title'],
             'kind' => $validated['kind'],
             'source_type' => $validated['source_type'],
-            'collection' => $validated['collection'] ?? null,
+            'collection_id' => $this->resolveCollection($request, $validated),
         ], needsFetch: $validated['kind'] !== 'post');
+    }
+
+    /**
+     * Move an item into a collection (or out, with null). Server-side so a
+     * client cannot put an item in another user's collection.
+     */
+    public function update(Request $request, SavedItem $savedItem): JsonResponse
+    {
+        abort_unless($savedItem->user_id === $request->user()->id, 404);
+
+        $validated = $request->validate([
+            'collection_id' => ['nullable', 'integer', 'exists:collections,id'],
+        ]);
+
+        if (array_key_exists('collection_id', $validated) && $validated['collection_id'] !== null) {
+            abort_unless(
+                Collection::where('id', $validated['collection_id'])->where('user_id', $request->user()->id)->exists(),
+                404,
+            );
+        }
+
+        $savedItem->update(['collection_id' => $validated['collection_id'] ?? null]);
+
+        return response()->json(['item' => $this->shape($savedItem->refresh())]);
+    }
+
+    /**
+     * Prefer an explicit collection id (checked to belong to the user), then a
+     * name, which is created on first use.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function resolveCollection(Request $request, array $validated, ?string $fallbackName = null): ?int
+    {
+        $userId = $request->user()->id;
+
+        if (! empty($validated['collection_id'])) {
+            $collection = Collection::where('id', $validated['collection_id'])->where('user_id', $userId)->first();
+
+            return $collection?->id;
+        }
+
+        $name = $validated['collection'] ?? $fallbackName;
+        if ($name === null || trim($name) === '') {
+            return null;
+        }
+
+        $collection = Collection::firstOrCreate([
+            'user_id' => $userId,
+            'name' => $name,
+        ]);
+
+        return $collection->id;
     }
 
     /**
@@ -196,7 +252,8 @@ class SavedItemController extends Controller
             'durationSeconds' => $item->duration_seconds,
             'sizeBytes' => $item->size_bytes,
             'mediaState' => $this->mediaState($item),
-            'collection' => $item->collection,
+            'collection' => $item->collection?->name,
+            'collectionId' => $item->collection_id,
             'thumbnail' => $item->thumbnail,
             'excerpt' => $item->excerpt,
             'transcript' => $item->transcript,
