@@ -24,7 +24,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import type { Post, User } from './api';
+import { api, type Post, type User } from './api';
 import { AuthContext, Link, PageHeading, ToastContext } from './ui';
 import {
   CLOUD_QUOTA_BYTES,
@@ -89,6 +89,7 @@ const STATUS_LABEL: Partial<Record<SavedStatus, string>> = {
   queued: 'Waiting to be read',
   fetching: 'Reading the link…',
   failed: 'Could not read',
+  quota: 'Storage full',
 };
 
 /** Shown in place of the location badge while the server reads a link, or when it failed. */
@@ -147,6 +148,8 @@ export function LibraryPage() {
   const [collection, setCollection] = useState('all');
   const [selected, setSelected] = useState<SavedItem | null>(null);
   const [device, setDevice] = useState<{ usage: number; quota: number } | null>(null);
+  const [serverUsage, setServerUsage] = useState<number | null>(null);
+  const { user } = useContext(AuthContext);
 
   useEffect(() => {
     let alive = true;
@@ -156,8 +159,20 @@ export function LibraryPage() {
     };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    if (user) {
+      void api.saveUsage().then((u) => alive && setServerUsage(u.used)).catch(() => alive && setServerUsage(null));
+    } else {
+      setServerUsage(null);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [user, items]);
+
   const collections = collectionsOf(items);
-  const cloud = cloudUsage(items);
+  const cloud = serverUsage ?? cloudUsage(items);
   const quotaPercent = Math.min(100, Math.round((cloud / CLOUD_QUOTA_BYTES) * 100));
   const deviceItems = items.filter((item) => item.location === 'device');
   const deviceBytes = deviceItems.reduce((total, item) => total + (item.sizeBytes ?? 0), 0);
@@ -309,7 +324,7 @@ export function LibraryPage() {
                   <span className="lib-card-meta">{item.creator}</span>
                   <span className="lib-card-source">{item.platform}</span>
                   <span className="lib-card-foot">
-                    {isPending(item) ? <StatusBadge item={item} /> : item.status === 'failed' ? <StatusBadge item={item} /> : <LocationBadge item={item} />}
+                    {isPending(item) || item.status === 'failed' || item.status === 'quota' ? <StatusBadge item={item} /> : <LocationBadge item={item} />}
                     {item.location === 'device' && <OfflineBadge />}
                     {item.durationSeconds ? <span className="lib-dim">{formatDuration(item.durationSeconds)}</span> : null}
                     {item.sizeBytes ? <span className="lib-dim">{formatBytes(item.sizeBytes)}</span> : null}
@@ -403,7 +418,7 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
           library.
         </p>
       )}
-      {(item.status === 'link_only' || item.status === 'failed') && item.reason && (
+      {(item.status === 'link_only' || item.status === 'failed' || item.status === 'quota') && item.reason && (
         <p className="item-note warn">
           <Link2 size={14} /> {item.reason}
         </p>
@@ -461,7 +476,9 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
                 ? 'Link saved (credit intact)'
                 : item.status === 'failed'
                   ? 'Could not read this link'
-                  : STATUS_LABEL[item.status] ?? 'Saving'}
+                  : item.status === 'quota'
+                    ? 'Saved; file not kept (storage full)'
+                    : STATUS_LABEL[item.status] ?? 'Saving'}
           </dd>
         </div>
       </dl>

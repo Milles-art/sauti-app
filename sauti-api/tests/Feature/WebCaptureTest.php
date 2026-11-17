@@ -259,7 +259,7 @@ class WebCaptureTest extends TestCase
 
     public function test_the_page_reader_ignores_navigation_and_scripts(): void
     {
-        $page = (new WebCapture)->readPage('<html><head><meta name="author" content="A. Writer"></head><body>'
+        $page = app(WebCapture::class)->readPage('<html><head><meta name="author" content="A. Writer"></head><body>'
             .'<script>x()</script><nav>menu</nav><main><p>First paragraph of the story.</p><p>Second paragraph.</p></main></body></html>');
 
         $this->assertSame('A. Writer', $page['author']);

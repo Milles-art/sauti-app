@@ -11,7 +11,7 @@ class SavedItem extends Model
 
     public const KINDS = ['video', 'audio', 'article', 'pdf', 'image', 'post', 'link'];
 
-    public const STATUSES = ['queued', 'fetching', 'ready', 'failed'];
+    public const STATUSES = ['queued', 'fetching', 'ready', 'failed', 'quota'];
 
     protected $fillable = [
         'user_id',

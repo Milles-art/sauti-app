@@ -98,7 +98,7 @@ class IngestSavedItem implements ShouldQueue
     private function captureWeb(SavedItem $item, WebCapture $web): void
     {
         try {
-            $page = $web->capture($item->url);
+            $page = $web->capture($item->url, $item->user_id);
         } catch (MediaFetchException $exception) {
             $item->update([
                 'status' => 'failed',
@@ -109,8 +109,13 @@ class IngestSavedItem implements ShouldQueue
             return;
         }
 
+        $quotaHit = ! empty($page['quota_exceeded']);
+
         $item->update([
-            'status' => 'ready',
+            'status' => $quotaHit ? 'quota' : 'ready',
+            'failure_reason' => $quotaHit
+                ? 'Your cloud storage is full. This item is saved with its credit and text; the file was not kept. Remove an item or export your library to make room.'
+                : null,
             'kind' => $page['kind'],
             'title' => $page['title'] ?? $item->title,
             'creator' => $page['creator'] ?? $item->creator,

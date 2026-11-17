@@ -42,7 +42,7 @@ export type Post = {
   liked?: boolean;
 };
 
-export type SaveStatus = 'queued' | 'fetching' | 'ready' | 'failed';
+export type SaveStatus = 'queued' | 'fetching' | 'ready' | 'failed' | 'quota';
 
 /** A library item as the API returns it (see SavedItemController::shape). */
 export type SaveRecord = {
@@ -234,6 +234,7 @@ export const api = {
     request<{ deleted: boolean; comments: number }>(`/comments/${id}`, { method: 'DELETE' }),
   createPost: (input: NewPost) => request<Post>('/posts', { method: 'POST', body: JSON.stringify(input) }),
   saves: () => request<{ items: SaveRecord[] }>('/saves'),
+  saveUsage: () => request<{ used: number; limit: number; remaining: number }>('/saves/usage'),
   confirmSaveMedia: (id: number, bytes: number) =>
     request<{ delivered: boolean; alreadyConfirmed: boolean }>(`/saves/${id}/media/received`, {
       method: 'POST',

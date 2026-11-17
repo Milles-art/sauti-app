@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\MediaObject;
+use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -40,6 +41,14 @@ class WebCapture
         'image/gif' => 'gif',
     ];
 
+    private bool $quotaExceeded = false;
+
+    private ?int $userId = null;
+
+    public function __construct(private QuotaService $quota)
+    {
+    }
+
     /**
      * @return array{
      *     kind: 'article'|'pdf'|'image',
@@ -49,13 +58,16 @@ class WebCapture
      *     excerpt: ?string,
      *     body_text: ?string,
      *     thumbnail: ?string,
-     *     media: ?MediaObject
+     *     media: ?MediaObject,
+     *     quota_exceeded: bool
      * }
      *
      * @throws MediaFetchException with a sentence safe to show the user.
      */
-    public function capture(string $url): array
+    public function capture(string $url, ?int $userId = null): array
     {
+        $this->quotaExceeded = false;
+        $this->userId = $userId;
         $final = UrlGuard::resolveFinal($url);
         $host = $this->host($final);
 
@@ -69,11 +81,13 @@ class WebCapture
             $type = $this->typeOf($response->header('Content-Type'), $downloaded);
             $bytes = (int) filesize($downloaded);
 
-            return match ($type) {
+            $result = match ($type) {
                 'pdf' => $this->pdf($final, $host, $downloaded, $bytes),
                 'image' => $this->image($final, $host, $downloaded, $bytes, $response->header('Content-Type')),
                 default => $this->article($final, $host, $downloaded, $bytes),
             };
+
+            return [...$result, 'quota_exceeded' => $this->quotaExceeded];
         } finally {
             File::deleteDirectory($workDir);
         }
@@ -296,14 +310,27 @@ class WebCapture
     /**
      * Content-addressed cloud copy: identical files are kept once.
      */
-    private function store(string $path, string $extension, string $mime): MediaObject
+    private function store(string $path, string $extension, string $mime): ?MediaObject
     {
         $sha = hash_file('sha256', $path);
         $relative = self::CLOUD_DIR.'/'.$sha.'.'.$extension;
 
         $existing = MediaObject::where('sha256', $sha)->first();
         if ($existing !== null && $existing->state === 'cloud' && Storage::disk('local')->exists($existing->path)) {
+            if ($this->userId !== null && ! $this->quota->allows($this->userId, $existing)) {
+                $this->quotaExceeded = true;
+
+                return null;
+            }
+
             return $existing;
+        }
+
+        $bytes = (int) filesize($path);
+        if ($this->userId !== null && $this->quota->used($this->userId) + $bytes > QuotaService::LIMIT_BYTES) {
+            $this->quotaExceeded = true;
+
+            return null;
         }
 
         File::ensureDirectoryExists(dirname(Storage::disk('local')->path($relative)));

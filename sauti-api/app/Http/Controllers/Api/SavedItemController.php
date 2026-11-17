@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Jobs\IngestSavedItem;
 use App\Models\Post;
+use App\Services\QuotaService;
 use App\Models\SavedItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -90,6 +91,20 @@ class SavedItemController extends Controller
             'source_type' => $validated['source_type'],
             'collection' => $validated['collection'] ?? null,
         ], needsFetch: $validated['kind'] !== 'post');
+    }
+
+    /**
+     * Cloud quota usage for the signed-in user.
+     */
+    public function usage(Request $request, QuotaService $quota): JsonResponse
+    {
+        $used = $quota->used($request->user()->id);
+
+        return response()->json([
+            'used' => $used,
+            'limit' => QuotaService::LIMIT_BYTES,
+            'remaining' => max(0, QuotaService::LIMIT_BYTES - $used),
+        ]);
     }
 
     /**

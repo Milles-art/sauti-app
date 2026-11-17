@@ -14,7 +14,7 @@ import { api, downloadSaveMedia, tokenStore, type NewSave, type Post, type SaveR
  */
 
 export type SavedKind = 'video' | 'audio' | 'text' | 'pdf' | 'image';
-export type SavedStatus = 'queued' | 'fetching' | 'ready' | 'link_only' | 'failed';
+export type SavedStatus = 'queued' | 'fetching' | 'ready' | 'link_only' | 'failed' | 'quota';
 export type SavedLocation = 'device' | 'cloud' | 'link';
 
 /**
