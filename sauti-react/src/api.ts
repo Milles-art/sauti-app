@@ -62,8 +62,9 @@ export type SaveRecord = {
   excerpt: string | null;
   transcript: string | null;
   transcriptLanguage: string | null;
+  bodyText: string | null;
   /** 'staged': the server still holds the file for this device. 'delivered': a device confirmed it. */
-  mediaState: 'staged' | 'delivered' | null;
+  mediaState: 'staged' | 'delivered' | 'cloud' | null;
   note: string | null;
   postId: string | null;
   savedAt: string | null;

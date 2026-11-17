@@ -352,7 +352,11 @@ function fromServer(record: SaveRecord): SavedItem {
   const kind: SavedKind = record.kind === 'video' || record.kind === 'audio' || record.kind === 'pdf' || record.kind === 'image' ? record.kind : 'text';
   const id = `${REMOTE_PREFIX}${record.id}`;
   // 'device' only when this browser holds the file; 'cloud' while the server still holds it; otherwise no file.
-  const location: SavedLocation = deviceCopies.has(id) ? 'device' : record.mediaState === 'staged' ? 'cloud' : 'link';
+  const location: SavedLocation = deviceCopies.has(id)
+    ? 'device'
+    : (record.mediaState === 'staged' || record.mediaState === 'cloud') && (record.sizeBytes ?? 0) > 0
+      ? 'cloud'
+      : 'link';
   return {
     id,
     url: record.url,
@@ -366,8 +370,8 @@ function fromServer(record: SaveRecord): SavedItem {
     durationSeconds: record.durationSeconds,
     sizeBytes: record.sizeBytes,
     thumbnail: record.thumbnail,
-    excerpt: record.excerpt,
-    transcript: record.transcript,
+    excerpt: record.excerpt ?? (record.bodyText ? record.bodyText.slice(0, 2000) : null),
+    transcript: record.transcript || record.bodyText,
     reason: record.failureReason,
     collection: record.collection,
     tags: [],

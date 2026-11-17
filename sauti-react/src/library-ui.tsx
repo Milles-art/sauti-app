@@ -410,8 +410,8 @@ function ItemDialog({ item, close, onRemove }: { item: SavedItem; close: () => v
       )}
 
       {item.transcript && (
-        <section className="transcript-box" aria-label="Transcript">
-          <h3>Transcript</h3>
+        <section className="transcript-box" aria-label={item.kind === 'video' || item.kind === 'audio' ? 'Transcript' : 'Readable text'}>
+          <h3>{item.kind === 'video' || item.kind === 'audio' ? 'Transcript' : 'Readable text'}</h3>
           <p>{item.transcript}</p>
           <p className="muted transcript-note">Searchable from anywhere — this text is kept in your library even when the file is not.</p>
         </section>

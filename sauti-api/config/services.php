@@ -48,6 +48,10 @@ return [
         'timeout' => (int) env('FFMPEG_TIMEOUT', 1800),
     ],
 
+    'pdf' => [
+        'binary' => env('PDFTOTEXT_BINARY', 'pdftotext'),
+    ],
+
     'media' => [
         // Largest source download and largest normalised file we will keep.
         'max_bytes' => (int) env('MEDIA_MAX_BYTES', 2 * 1024 ** 3),

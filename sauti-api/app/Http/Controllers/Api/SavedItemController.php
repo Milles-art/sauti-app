@@ -116,6 +116,14 @@ class SavedItemController extends Controller
             ->where('url', $attributes['url'])
             ->first();
 
+        if ($existing && $existing->status === 'failed' && $needsFetch) {
+            // Saving again is a retry: a link that could not be read is read again.
+            $existing->update(['status' => 'queued', 'failure_reason' => null]);
+            IngestSavedItem::dispatch($existing);
+
+            return response()->json(['item' => $this->shape($existing->refresh()), 'duplicate' => false]);
+        }
+
         if ($existing) {
             return response()->json(['item' => $this->shape($existing), 'duplicate' => true]);
         }
@@ -137,11 +145,17 @@ class SavedItemController extends Controller
     /** 'staged' while the server holds a file this item's device has not confirmed; 'delivered' once it has. */
     private function mediaState(SavedItem $item): ?string
     {
+        $state = $item->mediaObject?->state;
+
+        if ($state === 'cloud') {
+            return 'cloud';
+        }
+
         if ($item->media_delivered_at !== null) {
             return 'delivered';
         }
 
-        return $item->mediaObject?->state === 'staged' ? 'staged' : null;
+        return $state === 'staged' ? 'staged' : null;
     }
 
     private function postKind(string $kind): string
@@ -172,6 +186,7 @@ class SavedItemController extends Controller
             'excerpt' => $item->excerpt,
             'transcript' => $item->transcript,
             'transcriptLanguage' => $item->transcript_language,
+            'bodyText' => $item->body_text,
             'note' => $item->note,
             'postId' => $item->post_id,
             'savedAt' => $item->created_at?->toIso8601String(),

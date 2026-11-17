@@ -35,6 +35,7 @@ class SavedItem extends Model
         'transcript',
         'transcript_language',
         'media_delivered_at',
+        'body_text',
     ];
 
     protected function casts(): array

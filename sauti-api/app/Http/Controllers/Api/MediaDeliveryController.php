@@ -21,7 +21,8 @@ class MediaDeliveryController extends Controller
         abort_unless($savedItem->user_id === $request->user()->id, 404);
 
         $media = $savedItem->mediaObject;
-        if ($media === null || $media->state !== 'staged' || $savedItem->media_delivered_at !== null) {
+        $servable = $media !== null && ($media->state === 'cloud' || ($media->state === 'staged' && $savedItem->media_delivered_at === null));
+        if (! $servable) {
             return response()->json(['message' => 'This file is no longer waiting on the server.'], 410);
         }
 
