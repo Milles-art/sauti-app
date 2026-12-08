@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\SavedItem;
+use App\Services\CloudStore;
 use App\Services\MediaDelivery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MediaDeliveryController extends Controller
 {
@@ -16,7 +18,7 @@ class MediaDeliveryController extends Controller
      * Stream a staged video to its owner's device. Only the owner of the saved
      * item can download, and only while the server still holds the file.
      */
-    public function download(Request $request, SavedItem $savedItem): BinaryFileResponse|JsonResponse
+    public function download(Request $request, SavedItem $savedItem, CloudStore $cloud): BinaryFileResponse|StreamedResponse|JsonResponse
     {
         abort_unless($savedItem->user_id === $request->user()->id, 404);
 
@@ -26,10 +28,30 @@ class MediaDeliveryController extends Controller
             return response()->json(['message' => 'This file is no longer waiting on the server.'], 410);
         }
 
-        $response = response()->file(Storage::disk('local')->path($media->path), [
+        $headers = [
             'Content-Type' => $media->mime,
             'Content-Length' => (string) $media->bytes,
-        ]);
+        ];
+
+        if ($media->state === 'cloud') {
+            $stream = $cloud->disk()->readStream($media->path);
+            if (! is_resource($stream)) {
+                return response()->json(['message' => 'This saved file is no longer available.'], 410);
+            }
+            $response = response()->stream(static function () use ($stream): void {
+                try {
+                    fpassthru($stream);
+                } finally {
+                    fclose($stream);
+                }
+            }, 200, $headers);
+        } else {
+            $disk = Storage::disk('local');
+            if (! $disk->exists($media->path)) {
+                return response()->json(['message' => 'This saved file is no longer available.'], 410);
+            }
+            $response = response()->file($disk->path($media->path), $headers);
+        }
         $response->setPrivate();
         $response->headers->addCacheControlDirective('no-store');
 

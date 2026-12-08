@@ -3,5 +3,5 @@ Description=Madini Laravel scheduler
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/millen/Documents/Default Project/sauti-recovered/sauti-api
+WorkingDirectory=/home/millen/Projects/Clients/sauti-recovered/sauti-api
 ExecStart=/usr/bin/php artisan schedule:run

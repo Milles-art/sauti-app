@@ -40,7 +40,8 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
+            // Capture jobs can take up to an hour. Keep the reservation longer than the worker timeout.
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 4000),
             'after_commit' => false,
         ],
 

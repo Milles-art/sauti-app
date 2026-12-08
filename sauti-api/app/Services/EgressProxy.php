@@ -42,7 +42,10 @@ class EgressProxy
         $child = pcntl_fork();
 
         if ($child === 0) {
-            // Child: serve until the parent is done, then exit. Never returns.
+            // A Laravel worker handles SIGTERM by finishing its job. The proxy
+            // has no job loop and must exit as soon as its parent signals it.
+            pcntl_signal(SIGTERM, SIG_DFL);
+            pcntl_signal(SIGCHLD, SIG_IGN);
             self::serve($server);
             exit(0);
         }
@@ -58,7 +61,7 @@ class EgressProxy
             return $callback("http://127.0.0.1:{$port}");
         } finally {
             posix_kill($child, SIGTERM);
-            pcntl_waitpid($child, $status, WNOHANG);
+            pcntl_waitpid($child, $status);
             fclose($server);
         }
     }
@@ -89,7 +92,6 @@ class EgressProxy
             }
 
             fclose($client);
-            pcntl_waitpid($pid, $status, WNOHANG);
         }
     }
 

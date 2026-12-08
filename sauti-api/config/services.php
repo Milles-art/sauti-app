@@ -52,11 +52,55 @@ return [
         'binary' => env('PDFTOTEXT_BINARY', 'pdftotext'),
     ],
 
+    // Optional OCR fallback for scanned PDFs. Leave empty when not installed.
+    'ocr' => [
+        'binary' => env('OCR_BINARY'),
+    ],
+
+    // Summaries are local and opt-in; no source text leaves the server.
+    'summaries' => [
+        'sentences' => (int) env('SUMMARY_SENTENCES', 4),
+    ],
+
+    /*
+    | OAuth providers for the sign-in page. Each becomes available as soon as
+    | its CLIENT_ID/CLIENT_SECRET are set; see OAuthController.
+    */
+    'oauth' => [
+        'google' => [
+            'client_id' => env('GOOGLE_CLIENT_ID'),
+            'client_secret' => env('GOOGLE_CLIENT_SECRET'),
+            'auth_url' => 'https://accounts.google.com/o/oauth2/v2/auth',
+            'token_url' => 'https://oauth2.googleapis.com/token',
+            'user_url' => 'https://www.googleapis.com/oauth2/v3/userinfo',
+            'scopes' => 'openid email profile',
+        ],
+        'microsoft' => [
+            'client_id' => env('MICROSOFT_CLIENT_ID'),
+            'client_secret' => env('MICROSOFT_CLIENT_SECRET'),
+            'auth_url' => 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+            'token_url' => 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+            'user_url' => 'https://graph.microsoft.com/v1.0/me',
+            'scopes' => 'openid email profile User.Read',
+        ],
+        'apple' => [
+            'client_id' => env('APPLE_CLIENT_ID'),
+            'client_secret' => env('APPLE_CLIENT_SECRET'),
+            'auth_url' => 'https://appleid.apple.com/auth/authorize',
+            'token_url' => 'https://appleid.apple.com/auth/token',
+            'user_url' => null,
+            'scopes' => 'name email',
+        ],
+    ],
+
     'media' => [
         // Largest source download and largest normalised file we will keep.
         'max_bytes' => (int) env('MEDIA_MAX_BYTES', 2 * 1024 ** 3),
         // Staged files are kept this long while waiting for the device (A8).
         'staged_hours' => (int) env('MEDIA_STAGED_HOURS', 24),
+        // Cloud files (audio, PDFs, images) go to R2 in production and to the
+        // local disk in development. Both are configured in filesystems.php.
+        'cloud_disk' => env('MEDIA_CLOUD_DISK', 'local'),
     ],
 
 ];

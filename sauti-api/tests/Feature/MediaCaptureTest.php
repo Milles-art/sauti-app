@@ -149,13 +149,41 @@ class MediaCaptureTest extends TestCase
         $this->assertSame([], $this->stagedFiles());
     }
 
-    public function test_audio_is_not_downloaded_in_this_phase(): void
+    public function test_audio_is_captured_to_the_cloud(): void
     {
         $item = $this->save(['kind' => 'audio', 'url' => 'https://podcast.example.test/episode.mp3']);
 
         $this->assertSame('ready', $item->status);
+        $this->assertNotNull($item->media_object_id);
+        $this->assertSame('cloud', $item->mediaObject?->state);
+        $this->assertSame(strlen(static::FAKE_VIDEO), $item->size_bytes);
+        Process::assertRan(fn ($process) => in_array('-o', $process->command, true));
+    }
+
+    public function test_owner_can_read_media_from_the_configured_cloud_disk(): void
+    {
+        Storage::fake('public');
+        config(['services.media.cloud_disk' => 'public']);
+        $item = $this->save(['kind' => 'audio', 'url' => 'https://podcast.example.test/episode.mp3']);
+        $url = "/api/saves/{$item->id}/media";
+
+        $this->actingAs(User::factory()->create(), 'sanctum')->getJson($url)->assertNotFound();
+        $this->actingAs($item->user, 'sanctum')->get($url)
+            ->assertOk()->assertStreamedContent(static::FAKE_VIDEO);
+
+        Storage::disk('public')->delete($item->mediaObject->path);
+        $this->getJson($url)->assertGone();
+    }
+
+    public function test_a_video_saved_as_a_link_can_be_captured_on_retry(): void
+    {
+        $item = $this->save(['source_type' => 'link']);
+
+        $this->assertSame('link_only', $item->status);
         $this->assertNull($item->media_object_id);
-        Process::assertNotRan(fn ($process) => in_array('-o', $process->command, true));
+
+        $this->actingAs($item->user, 'sanctum')->postJson("/api/saves/{$item->id}/retry")
+            ->assertOk()->assertJsonPath('item.status', 'ready')->assertJsonPath('item.mediaState', 'staged');
     }
 
     public function test_temporary_work_directories_are_removed(): void

@@ -20,6 +20,7 @@ class DatabaseSeeder extends Seeder
 
         if (! File::exists($path)) {
             $this->command?->warn("Missing {$path}; skipping the Sauti seed.");
+            $this->call(DemoSeeder::class);
 
             return;
         }
@@ -43,6 +44,10 @@ class DatabaseSeeder extends Seeder
         }
 
         $this->call(CommentSeeder::class);
+        $this->call(CatalogSeeder::class);
+        $this->call(DemoSeeder::class);
+        // VolumeSeeder is deliberately opt-in: `php artisan db:seed --class=VolumeSeeder`.
+        // Adding it here would change the dataset the test suite asserts against.
 
         $this->command?->info(sprintf(
             'Seeded %d authors, %d posts, %d categories, %d trending tags.',

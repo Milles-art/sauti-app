@@ -1,0 +1,72 @@
+name: Verify
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, dom, xml, sqlite3, pdo_sqlite, intl
+          coverage: none
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache
+          key: composer-${{ runner.os }}-${{ hashFiles('sauti-api/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Cache npm packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('sauti-react/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+
+      # The test suite uses in-memory SQLite, but the migrate step below uses
+      # database/database.sqlite from .env, which is not committed.
+      - name: Prepare environment
+        working-directory: sauti-api
+        run: |
+          cp .env.example .env
+          touch database/database.sqlite
+
+      - name: Install PHP dependencies
+        working-directory: sauti-api
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Generate app key
+        working-directory: sauti-api
+        run: php artisan key:generate
+
+      - name: Migrate database
+        working-directory: sauti-api
+        run: php artisan migrate --force
+
+      - name: Run backend tests
+        working-directory: sauti-api
+        run: php artisan test
+
+      - name: Install JS dependencies
+        run: npm --prefix sauti-react ci
+
+      - name: Type-check frontend
+        run: npm --prefix sauti-react run check
+
+      - name: Build frontend
+        run: npm --prefix sauti-react run build

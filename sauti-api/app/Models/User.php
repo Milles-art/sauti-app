@@ -8,11 +8,12 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password', 'author_handle'])]
+#[Fillable(['name', 'email', 'password', 'author_handle', 'is_admin', 'summaries_enabled'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -29,6 +30,8 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_admin' => 'boolean',
+            'summaries_enabled' => 'boolean',
         ];
     }
 
@@ -41,5 +44,29 @@ class User extends Authenticatable
     public function author(): BelongsTo
     {
         return $this->belongsTo(Author::class, 'author_handle', 'handle');
+    }
+
+    /** @return HasMany<SavedItem, $this> */
+    public function savedItems(): HasMany
+    {
+        return $this->hasMany(SavedItem::class);
+    }
+
+    /** @return HasMany<Collection, $this> */
+    public function collections(): HasMany
+    {
+        return $this->hasMany(Collection::class);
+    }
+
+    /** @return HasMany<Tag, $this> */
+    public function tags(): HasMany
+    {
+        return $this->hasMany(Tag::class);
+    }
+
+    /** @return HasMany<CommunityMembership, $this> */
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(CommunityMembership::class);
     }
 }

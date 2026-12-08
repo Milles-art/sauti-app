@@ -19,7 +19,12 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => [],
+    // Explicit FRONTEND_URL plus the local dev origins. Add any additional
+    // deployed frontend origins here (comma-separated in FRONTEND_URL is not
+    // supported — add them to this array).
+    'allowed_origins' => array_values(array_filter([
+        env('FRONTEND_URL'),
+    ])),
 
     'allowed_origins_patterns' => [
         '/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/',

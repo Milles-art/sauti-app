@@ -40,6 +40,7 @@ class FetchTranscript implements ShouldQueue
             $item->update([
                 'transcript' => $result['text'],
                 'transcript_language' => $result['language'],
+                'transcript_cues' => $result['cues'],
             ]);
 
             return;

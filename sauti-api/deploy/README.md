@@ -8,10 +8,10 @@ the worker running.
 
 ```sh
 mkdir -p ~/.config/systemd/user
-cp deploy/skillup-queue.service ~/.config/systemd/user/
+cp deploy/madini-queue.service ~/.config/systemd/user/
 # Adjust WorkingDirectory in the unit if the project lives elsewhere.
 systemctl --user daemon-reload
-systemctl --user enable --now skillup-queue.service
+systemctl --user enable --now madini-queue.service
 ```
 
 To keep the worker running after logout and across reboots:
@@ -23,8 +23,8 @@ sudo loginctl enable-linger "$USER"
 ## Check
 
 ```sh
-systemctl --user status skillup-queue.service
-journalctl --user -u skillup-queue.service -n 50
+systemctl --user status madini-queue.service
+journalctl --user -u madini-queue.service -n 50
 ```
 
 `--max-time=3600` makes the worker exit hourly so it picks up code changes;

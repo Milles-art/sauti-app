@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
+use App\Models\Export;
+use App\Models\MediaObject;
 use App\Models\User;
+use App\Services\CloudStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -57,8 +60,35 @@ class AuthController extends Controller
         return response()->json(['user' => $this->profile($request->user())]);
     }
 
+    /** Delete the account, then any cloud objects no other member references. */
+    public function destroy(Request $request, CloudStore $cloud): JsonResponse
+    {
+        $user = $request->user();
+        $userId = $user->id;
+        $mediaIds = $user->savedItems()->whereNotNull('media_object_id')
+            ->pluck('media_object_id')->unique()->all();
+        $exports = Export::where('user_id', $userId)->pluck('path')->filter()->all();
+
+        $user->tokens()->delete();
+        $user->delete();
+
+        foreach ($exports as $path) {
+            if (\Illuminate\Support\Facades\Storage::disk('local')->exists($path)) {
+                \Illuminate\Support\Facades\Storage::disk('local')->delete($path);
+            }
+        }
+        foreach ($mediaIds as $mediaId) {
+            $object = MediaObject::find($mediaId);
+            if ($object !== null) {
+                $cloud->prune($object);
+            }
+        }
+
+        return response()->json(['deleted' => true]);
+    }
+
     /**
-     * @return array{token: string, user: array{id: int, name: string, email: string}}
+     * @return array{token: string, user: array{id: int, name: string, email: string, is_admin: bool}}
      */
     private function session(User $user): array
     {
@@ -69,7 +99,7 @@ class AuthController extends Controller
     }
 
     /**
-     * @return array{id: int, name: string, email: string}
+     * @return array{id: int, name: string, email: string, is_admin: bool}
      */
     private function profile(User $user): array
     {
@@ -77,6 +107,7 @@ class AuthController extends Controller
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
+            'is_admin' => (bool) $user->is_admin,
         ];
     }
 }

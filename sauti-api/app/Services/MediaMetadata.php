@@ -23,7 +23,7 @@ class MediaMetadata
     ];
 
     /**
-     * @return array{creator: ?string, platform: string, duration_seconds: ?int, thumbnail: ?string, title: ?string}
+     * @return array{creator: ?string, platform: string, duration_seconds: ?int, thumbnail: ?string, title: ?string, license: ?string}
      *
      * @throws MediaFetchException when the link cannot be read or is not public.
      */
@@ -66,6 +66,7 @@ class MediaMetadata
                     ? (int) round((float) $data['duration'])
                     : null,
                 'thumbnail' => $this->httpUrl($data['thumbnail'] ?? null),
+                'license' => $this->string($data['license'] ?? null),
             ];
         });
     }

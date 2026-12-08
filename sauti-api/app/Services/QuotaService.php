@@ -48,6 +48,11 @@ class QuotaService
             ->where('media_object_id', $object->id)
             ->exists();
 
-        return $already || $object->bytes <= $this->remaining($userId);
+        return $already || $this->allowsBytes($userId, $object->bytes);
+    }
+
+    public function allowsBytes(int $userId, int $bytes): bool
+    {
+        return $bytes <= $this->remaining($userId);
     }
 }

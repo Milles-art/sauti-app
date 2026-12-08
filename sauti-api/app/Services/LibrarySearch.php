@@ -19,7 +19,7 @@ class LibrarySearch
     /**
      * @return array<int, float> item id => relevance score
      */
-    public function search(int $userId, string $query): array
+    public function search(int $userId, string $query, array $filters = []): array
     {
         $query = trim(mb_substr($query, 0, self::MAX_QUERY));
         if ($query === '') {
@@ -27,12 +27,12 @@ class LibrarySearch
         }
 
         return DB::connection()->getDriverName() === 'sqlite'
-            ? $this->fts($userId, $query)
-            : $this->fallback($userId, $query);
+            ? $this->fts($userId, $query, $filters)
+            : $this->fallback($userId, $query, $filters);
     }
 
     /** @return array<int, float> */
-    private function fts(int $userId, string $query): array
+    private function fts(int $userId, string $query, array $filters): array
     {
         $terms = $this->terms($query);
         if ($terms === []) {
@@ -50,9 +50,17 @@ class LibrarySearch
                 JOIN saved_items s ON s.id = saved_item_search.rowid
                 WHERE saved_item_search MATCH ?
                   AND s.user_id = ?
+                  AND (? IS NULL OR s.kind = ?)
+                  AND (? IS NULL OR s.status = ?)
+                  AND (? IS NULL OR s.collection_id = ?)
                 ORDER BY score ASC, s.created_at DESC
                 LIMIT 200
-            SQL, [$match, $userId]);
+            SQL, [
+                $match, $userId,
+                $filters['kind'] ?? null, $filters['kind'] ?? null,
+                $filters['status'] ?? null, $filters['status'] ?? null,
+                $filters['collection_id'] ?? null, $filters['collection_id'] ?? null,
+            ]);
         } catch (\Throwable $exception) {
             report($exception);
 
@@ -69,7 +77,7 @@ class LibrarySearch
     }
 
     /** @return array<int, float> */
-    private function fallback(int $userId, string $query): array
+    private function fallback(int $userId, string $query, array $filters): array
     {
         $terms = $this->terms($query);
         if ($terms === []) {
@@ -77,6 +85,9 @@ class LibrarySearch
         }
 
         $items = SavedItem::where('user_id', $userId)
+            ->when(isset($filters['kind']), fn (Builder $builder) => $builder->where('kind', $filters['kind']))
+            ->when(isset($filters['status']), fn (Builder $builder) => $builder->where('status', $filters['status']))
+            ->when(isset($filters['collection_id']), fn (Builder $builder) => $builder->where('collection_id', $filters['collection_id']))
             ->where(function (Builder $builder) use ($terms) {
                 foreach ($terms as $term) {
                     foreach (['title', 'creator', 'excerpt', 'body_text', 'transcript'] as $field) {

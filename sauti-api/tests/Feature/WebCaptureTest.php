@@ -201,6 +201,22 @@ class WebCaptureTest extends TestCase
         $this->assertStringContainsString('too large', (string) $item->failure_reason);
     }
 
+    public function test_a_direct_document_is_captured_and_can_be_filtered_and_downloaded(): void
+    {
+        $url = 'https://files.example.test/lesson.csv';
+        $content = "Topic,Notes\nPhotosynthesis,Light reactions\n";
+        $this->serve($url, Http::response($content, 200, ['Content-Type' => 'text/csv; charset=utf-8']));
+
+        $item = $this->save($url, 'document');
+
+        $this->assertSame('ready', $item->status);
+        $this->assertSame('document', $item->kind);
+        $this->actingAs($item->user, 'sanctum')->getJson('/api/saves?kind=document')
+            ->assertOk()->assertJsonPath('items.0.id', $item->id);
+        $this->get("/api/saves/{$item->id}/media")
+            ->assertOk()->assertHeader('Content-Type', 'text/csv; charset=utf-8')->assertStreamedContent($content);
+    }
+
     public function test_an_unsupported_file_type_is_refused(): void
     {
         $url = 'https://files.example.test/archive';
@@ -209,7 +225,7 @@ class WebCaptureTest extends TestCase
         $item = $this->save($url, 'article');
 
         $this->assertSame('failed', $item->status);
-        $this->assertStringContainsString('not a web page, PDF, or image', (string) $item->failure_reason);
+        $this->assertStringContainsString('supported page, PDF, document, or image', (string) $item->failure_reason);
         $this->assertSame(0, MediaObject::count());
     }
 

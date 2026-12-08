@@ -72,6 +72,12 @@ class PostController extends Controller
             $query->where('category', $category);
         }
 
+        // Hashtag chips. Tags are stored as a JSON array of bare words, so a
+        // case-insensitive match on the stored text covers both "#x" and "x".
+        if ($tag = mb_strtolower(ltrim(trim((string) $request->query('tag')), '#'))) {
+            $query->whereRaw('LOWER(COALESCE(tags, \'\')) LIKE ?', ['%'.strtolower($tag).'%']);
+        }
+
         if ($search = mb_strtolower(ltrim(trim((string) $request->query('q')), '#'))) {
             $query->where(function ($builder) use ($search) {
                 $builder

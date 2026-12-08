@@ -42,15 +42,28 @@ class WebCapture
         'image/gif' => 'gif',
     ];
 
+    public const DOCUMENT_TYPES = [
+        'application/msword' => 'doc',
+        'application/vnd.ms-excel' => 'xls',
+        'application/vnd.ms-powerpoint' => 'ppt',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation' => 'pptx',
+        'application/vnd.oasis.opendocument.text' => 'odt',
+        'application/vnd.oasis.opendocument.spreadsheet' => 'ods',
+        'application/vnd.oasis.opendocument.presentation' => 'odp',
+        'text/csv' => 'csv',
+    ];
+
     private bool $quotaExceeded = false;
 
     private ?int $userId = null;
 
-    public function __construct(private QuotaService $quota) {}
+    public function __construct(private QuotaService $quota, private PdfText $pdfText) {}
 
     /**
      * @return array{
-     *     kind: 'article'|'pdf'|'image',
+     *     kind: 'article'|'pdf'|'document'|'image',
      *     title: ?string,
      *     creator: ?string,
      *     platform: string,
@@ -79,10 +92,12 @@ class WebCapture
                 $downloaded = $workDir.'/download';
                 $response = $this->download($final, $downloaded, $proxy);
 
-                $type = $this->typeOf($response->header('Content-Type'), $downloaded);
+                $mime = strtolower(trim(explode(';', (string) $response->header('Content-Type'))[0]));
+                $type = $this->typeOf($mime, $downloaded);
                 $bytes = (int) filesize($downloaded);
 
                 $result = match ($type) {
+                    'document' => $this->document($final, $host, $downloaded, $mime),
                     'pdf' => $this->pdf($final, $host, $downloaded, $bytes),
                     'image' => $this->image($final, $host, $downloaded, $bytes, $response->header('Content-Type')),
                     default => $this->article($final, $host, $downloaded, $bytes),
@@ -158,9 +173,8 @@ class WebCapture
         return $response;
     }
 
-    private function typeOf(?string $contentType, string $path): string
+    private function typeOf(string $mime, string $path): string
     {
-        $mime = strtolower(trim(explode(';', (string) $contentType)[0]));
         $head = (string) file_get_contents($path, false, null, 0, 8);
 
         if ($mime === 'application/pdf' || str_starts_with($head, '%PDF')) {
@@ -171,11 +185,30 @@ class WebCapture
             return 'image';
         }
 
+        if (isset(self::DOCUMENT_TYPES[$mime])) {
+            return 'document';
+        }
+
         if (in_array($mime, ['text/html', 'application/xhtml+xml'], true) || $mime === '') {
             return 'article';
         }
 
-        throw new MediaFetchException('This link is not a web page, PDF, or image that can be kept.');
+        throw new MediaFetchException('This source did not return a supported page, PDF, document, or image.');
+    }
+
+    /** @return array<string, mixed> */
+    private function document(string $url, string $host, string $path, string $mime): array
+    {
+        return [
+            'kind' => 'document',
+            'title' => $this->titleFromUrl($url) ?? 'Document from '.$host,
+            'creator' => $host,
+            'platform' => $host,
+            'excerpt' => null,
+            'body_text' => null,
+            'thumbnail' => null,
+            'media' => $this->store($path, self::DOCUMENT_TYPES[$mime], $mime),
+        ];
     }
 
     /**
@@ -326,21 +359,9 @@ class WebCapture
      */
     private function pdfText(string $path): ?string
     {
-        $result = Process::timeout(60)->run([
-            config('services.pdf.binary', 'pdftotext'),
-            '-enc', 'UTF-8',
-            '-q',
-            $path,
-            '-',
-        ]);
+        $text = $this->pdfText->extract($path);
 
-        if (! $result->successful()) {
-            return null;
-        }
-
-        $text = trim(preg_replace("/[ \t]+/", ' ', $result->output()) ?? '');
-
-        return $text === '' ? null : Str::limit($text, self::MAX_TEXT_CHARS, '');
+        return $text === null ? null : Str::limit($text, self::MAX_TEXT_CHARS, '');
     }
 
     /**

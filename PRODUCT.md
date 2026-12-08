@@ -46,6 +46,11 @@ The center of the app. Every saved item in one place: type, topic, collection, s
 ### 3. Share — the social layer
 Communities and posting exist to move good material between people. You can publish a saved item, or a curated collection, into a community. The source travels with it. Discussion happens around the material, not instead of it.
 
+### 4. Learn — the guided layer
+A library is only useful if someone works through it. A **Shelf** is an ordered set of saved items — a course-shaped view over the library, not a copy of it. It has a curator, a subject, lessons in order, per-learner progress and private notes. A shelf can stay private, be published to a community (members only), or be public. Publishing a shelf to the feed carries the curator, canonical URL and every lesson's source and creator — the social surface distributes material *and* the paths through it.
+
+This is deliberately a lightweight learning layer, not an LMS: no grades, quizzes, certificates, live sessions or course catalogue. The research and full design are in `LEARNING_DESIGN.md`.
+
 ## Relationship to the app that already exists
 
 The current frontend **stays**. The library is added alongside it, not swapped in for it.
@@ -210,6 +215,7 @@ Laravel API (Sanctum auth, queues for ingestion), React + TypeScript PWA fronten
 | **D — Communities** | Category → Community, member-gated shelves, flat discussion |
 | **E — Depth** | Transcripts in search, OCR for scanned PDFs, search inside audio/video, AI summaries over *your own* library |
 | **F — Reach** | Installable PWA polish, then Android packaging with real file access |
+| **G — Learning layer** | Ordered Shelves over the library, enrollment, progress, private lesson notes, publish/share shelves with locked credit |
 
 ## How we know it works
 
@@ -229,7 +235,7 @@ Laravel API (Sanctum auth, queues for ingestion), React + TypeScript PWA fronten
 4. **Communities:** invite or approval to join, member-gated content.
 5. **Video is device-first.** Store-and-forward to the user's device; the cloud keeps metadata, thumbnail, transcript and provenance. A cloud video copy is opt-in and counts against quota.
 6. **Cloud quota:** 5 GB free per user (audio, documents, images, transcripts, thumbnails).
-7. **Brand palette:** green is the canvas — a light green background in light mode, deep green-black in dark mode, with near-white cards. One saturated teal-green accent (`--trust`) is reserved for captured/saved provenance; everything else stays neutral. Contrast checked at AA or better.
+7. **Brand palette:** green is the canvas — a light green background in light mode, deep green-black in dark mode, with near-white cards. One saturated teal-green accent (`--trust`) is reserved for captured/saved provenance; everything else stays neutral. Contrast checked at AA or better. One desaturated ochre (`--progress`) is added as a **status** colour only, for learning progress and completion — it is not a second brand accent, and it is always paired with text or an icon so it never carries meaning alone.
 
 **Open**
 

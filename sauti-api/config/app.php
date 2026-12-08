@@ -67,6 +67,9 @@ return [
 
     'public_url' => env('APP_PUBLIC_URL', 'http://127.0.0.1:5190'),
 
+    // Where the browser app lives. Used for OAuth callbacks and CORS.
+    'frontend_url' => env('FRONTEND_URL', 'http://127.0.0.1:5190'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

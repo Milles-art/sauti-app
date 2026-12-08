@@ -27,7 +27,7 @@ class SubtitleTranscripts
      * - none: the source has no captions (a normal answer; not retried)
      * - error: the request failed, for example rate-limited (worth retrying)
      *
-     * @return array{status: 'captions', text: string, language: string}|array{status: 'none'|'error'}
+     * @return array{status: 'captions', text: string, language: string, cues: list<array{seconds: int, text: string}>}|array{status: 'none'|'error'}
      */
     public function fetch(string $url): array
     {
@@ -77,6 +77,7 @@ class SubtitleTranscripts
                 'status' => 'captions',
                 'text' => mb_substr($text, 0, self::MAX_CHARS),
                 'language' => strtolower($match[1] ?? 'und'),
+                'cues' => self::cues((string) file_get_contents($file)),
             ];
         } catch (\Throwable $exception) {
             // A transcript is never required for a save; keep the reason in the log only.
@@ -114,6 +115,51 @@ class SubtitleTranscripts
             str_starts_with($lang, 'sw-') => 3,
             default => 4,
         };
+    }
+
+    /**
+     * WebVTT cues with the second each line starts, for timestamped search.
+     * Consecutive lines of one cue are joined into a single searchable line.
+     *
+     * @return list<array{seconds: int, text: string}>
+     */
+    public static function cues(string $vtt): array
+    {
+        $cues = [];
+        $seconds = 0;
+        $lines = [];
+
+        $flush = function () use (&$cues, &$lines, &$seconds): void {
+            $text = trim(implode(' ', $lines));
+            if ($text !== '') {
+                $cues[] = ['seconds' => $seconds, 'text' => mb_substr($text, 0, 500)];
+            }
+            $lines = [];
+        };
+
+        foreach (preg_split('/\r\n|\r|\n/', $vtt) ?: [] as $raw) {
+            $line = trim($raw);
+            if (str_contains($line, '-->')) {
+                $flush();
+                preg_match('/(\d+):(\d{2}):(\d{2})/', $line, $time);
+                $seconds = isset($time[3])
+                    ? ((int) $time[1] * 3600) + ((int) $time[2] * 60) + (int) $time[3]
+                    : 0;
+                continue;
+            }
+            if ($line === '' || str_starts_with($line, 'WEBVTT') || str_starts_with($line, 'NOTE')
+                || str_starts_with($line, 'STYLE') || str_starts_with($line, 'Kind:')
+                || str_starts_with($line, 'Language:') || ctype_digit($line)) {
+                continue;
+            }
+            $clean = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($line), ENT_QUOTES | ENT_HTML5)) ?? '');
+            if ($clean !== '') {
+                $lines[] = $clean;
+            }
+        }
+        $flush();
+
+        return $cues;
     }
 
     /**

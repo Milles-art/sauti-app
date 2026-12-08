@@ -86,4 +86,12 @@ class AuthTest extends TestCase
         $this->getJson('/api/user')->assertUnauthorized();
         $this->postJson('/api/logout')->assertUnauthorized();
     }
+
+    public function test_oauth_providers_endpoint_returns_available_providers(): void
+    {
+        $response = $this->getJson('/api/auth/providers');
+
+        $response->assertOk()
+            ->assertJsonStructure(['providers' => ['google', 'apple', 'microsoft']]);
+    }
 }
